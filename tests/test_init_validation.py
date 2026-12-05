@@ -6,8 +6,13 @@ init token, so it refuses an init it cannot enforce: no ``user_id``
 or any ``min_age`` for an ID verification (``INVALID_MIN_AGE``), and an ID
 verification with ``verification_mode="facial"`` (``INVALID_VERIFICATION_MODE``).
 The SDK refuses the same settings before any request, with the API's codes and
-messages, and sends a valid ``min_age`` exactly as given: the rounding up to
-the band (19 enforced as 21) happens only in the API.
+messages, and sends a valid ``min_age`` exactly as given. The API stores it
+exactly too (19 stays 19).
+
+One rule is left to the API: an age verification with no ``min_age`` (or 0).
+A website in Auto Mode (a content category) may leave it out, and only the
+API knows whether the website is in Auto Mode. Outside Auto Mode the API
+answers 400 ``INVALID_MIN_AGE`` itself.
 
 Every refusal test asserts that no request reached the transport. Without that
 assertion a test would still pass if the SDK sent the request first and only
@@ -26,9 +31,15 @@ import xident
 
 from .conftest import AsyncMockTransport, MockTransport
 
+# The API's own texts (api internal/domain/models/min_age.go, MinAgeErrorMessage
+# and MinAgeRequiredMessage), written out here so a test fails if the SDK's
+# copy drifts.
 API_MIN_AGE_MESSAGE = (
-    "min_age must be between 12 and 25; it is rounded up to the next of 12, 15, 18, "
-    "21 or 25 (19 is enforced as 21). An id_verification takes no min_age."
+    "min_age must be a whole number from 12 to 25. An id_verification takes no min_age."
+)
+API_MIN_AGE_REQUIRED_MESSAGE = (
+    "min_age is required for age_verification unless the website uses Auto Mode "
+    "(a content category): a whole number from 12 to 25"
 )
 API_MISSING_USER_ID_MESSAGE = (
     "user_id is required: pass your own identifier for the person being verified"
@@ -132,8 +143,9 @@ class TestUserIdRequired:
 
 @pytest.mark.parametrize("mode", MODES)
 class TestAgeVerificationMinAge:
-    @pytest.mark.parametrize("min_age", [None, 0, 11, 26, 99, -1, True, 18.0, "18"])
-    def test_out_of_range_or_missing_is_refused(self, mode: str, min_age: Any) -> None:
+    # False and 0.0 are not whole-number 0s: they stay local refusals.
+    @pytest.mark.parametrize("min_age", [11, 26, 99, -1, True, False, 0.0, 18.0, "18", "0"])
+    def test_out_of_range_or_not_whole_is_refused(self, mode: str, min_age: Any) -> None:
         _refused(
             mode,
             "INVALID_MIN_AGE",
@@ -143,20 +155,42 @@ class TestAgeVerificationMinAge:
             min_age=min_age,
         )
 
-    def test_explicit_age_purpose_without_min_age_is_refused(self, mode: str) -> None:
-        _refused(
-            mode,
-            "INVALID_MIN_AGE",
-            API_MIN_AGE_MESSAGE,
-            callback_url=CB,
-            user_id="user_42",
-            purpose="age_verification",
-        )
+    def test_missing_min_age_is_left_to_the_api(self, mode: str) -> None:
+        # Auto Mode: the website may leave min_age out. The SDK cannot know
+        # the website's setting, so it sends the request without min_age.
+        sent, body = _init(mode, callback_url=CB, user_id="user_42")
+        assert sent == 1
+        assert body == {"callback_url": CB, "user_id": "user_42"}
+
+    def test_min_age_none_is_left_out_of_the_body(self, mode: str) -> None:
+        sent, body = _init(mode, callback_url=CB, user_id="user_42", min_age=None)
+        assert sent == 1
+        assert body == {"callback_url": CB, "user_id": "user_42"}
+
+    def test_min_age_zero_is_sent_as_zero(self, mode: str) -> None:
+        # The API reads 0 the same as a missing min_age.
+        sent, body = _init(mode, callback_url=CB, user_id="user_42", min_age=0)
+        assert sent == 1
+        assert body == {"callback_url": CB, "user_id": "user_42", "min_age": 0}
+
+    @pytest.mark.parametrize("purpose", ["", "age_verification"])
+    def test_explicit_or_empty_age_purpose_without_min_age_is_sent(
+        self, mode: str, purpose: str
+    ) -> None:
+        sent, body = _init(mode, callback_url=CB, user_id="user_42", purpose=purpose)
+        assert sent == 1
+        assert body == {"callback_url": CB, "user_id": "user_42", "purpose": purpose}
+
+    def test_missing_min_age_with_facial_is_sent(self, mode: str) -> None:
+        # No new local refusal: the API answers in its own order.
+        sent, body = _init(mode, callback_url=CB, user_id="user_42", verification_mode="facial")
+        assert sent == 1
+        assert body == {"callback_url": CB, "user_id": "user_42", "verification_mode": "facial"}
 
     @pytest.mark.parametrize("min_age", [12, 15, 18, 19, 21, 25])
     def test_in_range_is_sent_as_given(self, mode: str, min_age: int) -> None:
-        # 19 goes on the wire as 19. Only the API rounds it up to 21, so a
-        # change to the band table never needs an SDK release.
+        # 19 goes on the wire as 19, and the API stores 19. The SDK never
+        # changes the age.
         sent, body = _init(mode, callback_url=CB, user_id="user_42", min_age=min_age)
         assert sent == 1
         assert body is not None
@@ -297,3 +331,30 @@ def test_api_refusal_still_surfaces_as_validation_error() -> None:
 
     assert excinfo.value.error_code == "INVALID_USER_ID"
     assert transport.request_count == 1
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_api_refusal_of_a_missing_min_age_reaches_the_caller(mode: str) -> None:
+    """Outside Auto Mode the API refuses a missing min_age. The caller gets the
+    same ValidationError and code a local refusal would give, with the API's
+    message and status 400, after exactly one request."""
+    if mode == "sync":
+        transport = MockTransport()
+        transport.queue_error(400, "INVALID_MIN_AGE", API_MIN_AGE_REQUIRED_MESSAGE)
+        client = xident.Xident(api_key="sk_test_123", transport=transport)
+        with pytest.raises(xident.ValidationError) as excinfo:
+            client.verification.init(callback_url=CB, user_id="user_42")
+        sent = transport.request_count
+    else:
+        async_transport = AsyncMockTransport()
+        async_transport.queue_error(400, "INVALID_MIN_AGE", API_MIN_AGE_REQUIRED_MESSAGE)
+        async_client = xident.AsyncXident(api_key="sk_test_123", transport=async_transport)
+        with pytest.raises(xident.ValidationError) as excinfo:
+            asyncio.run(async_client.verification.init(callback_url=CB, user_id="user_42"))
+        sent = async_transport.request_count
+
+    err = excinfo.value
+    assert err.error_code == "INVALID_MIN_AGE"
+    assert err.status_code == 400
+    assert err.message == API_MIN_AGE_REQUIRED_MESSAGE
+    assert sent == 1

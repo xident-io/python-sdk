@@ -27,7 +27,7 @@ REQUIRED_MIN_AGE = 18  # the age YOUR site requires, decided on the server
 result = client.verification.init(
     callback_url="https://example.com/callback",
     user_id=str(current_user.id),  # required, a string: your own id for the signed-in person
-    min_age=REQUIRED_MIN_AGE,   # 12 to 25, rounded up to the next band
+    min_age=REQUIRED_MIN_AGE,   # 12 to 25, stored exactly (19 stays 19), see below
 )
 print(result.verify_url)  # Redirect user here
 
@@ -37,7 +37,7 @@ if (
     session.external_user_id == str(current_user.id)  # the result is this user's
     and session.proves_age(REQUIRED_MIN_AGE)         # and proves the age you need
 ):
-    print(f"Verified! Age band: {session.checks.age.gate}+")
+    print(f"Verified! Minimum age proven: {session.checks.age.gate}+")
 ```
 
 Check both: a success can belong to somebody else (a token copied from
@@ -88,7 +88,7 @@ client = Xident(
 result = client.verification.init(
     callback_url="https://example.com/callback",  # Required
     user_id="user_42",       # Required: your own identifier for the person
-    min_age=18,              # Required for age_verification: 12 to 25 (see below)
+    min_age=18,              # For age_verification: 12 to 25, unless Auto Mode (see below)
     theme="dark",            # Widget theme (light, dark, system)
     locale="de",             # Widget locale
     metadata="custom_data",  # Opaque metadata string
@@ -117,21 +117,32 @@ which only your backend can make:
   Never put a server key in a browser or a mobile app.
 - **`user_id`** is required. Your own identifier for the person being
   verified. It comes back on the callback and in the result.
-- **`min_age`** is required for `age_verification`: a whole number from 12 to
-  25. Xident rounds it up to the next of 12, 15, 18, 21 or 25 and enforces that
-  band, so 19 is enforced as 21. The SDK sends the value as given.
+- **`min_age`**, for `age_verification`: a whole number from 12 to 25, unless
+  the website uses Auto Mode (a content category). Xident stores it exactly:
+  an ID document is checked at that age, and the camera check starts from the
+  next of 12, 15, 18, 21 or 25 at or above it; the strictness setting and
+  country rules can make it use an older model age. So 19 is checked at 19 on
+  a document and from 21 on the camera. In Auto Mode you may leave it out: the
+  session then uses the highest of three ages: the local rule for the
+  visitor's country (the content category's default where there is none), the
+  website's own saved minimum age, and a `min_age` you send, so a `min_age`
+  you send can only raise it. Without Auto Mode the API refuses a missing
+  `min_age` with `INVALID_MIN_AGE`. The SDK sends the value as given. Xident
+  recommends Auto Mode without `min_age`.
 - **`id_verification`** takes no `min_age` (leave it out, or pass 0). It always
   needs a document and a face match, so `verification_mode="facial"` cannot be
   combined with it.
 
 The SDK checks these rules before it sends anything and raises
 `ValidationError` with the same error code and message the API would answer
-with (`request_id` is then `None`):
+with (`request_id` is then `None`). One rule is left to the API: a missing
+`min_age` (or 0) on an age verification, because only the API knows whether
+the website is in Auto Mode.
 
 | `error_code` | When |
 |---|---|
 | `MISSING_USER_ID` | `user_id` is `None`, empty or only spaces |
-| `INVALID_MIN_AGE` | `min_age` is missing or outside 12 to 25 for an age verification, or not 0 for an ID verification |
+| `INVALID_MIN_AGE` | `min_age` is not a whole number from 12 to 25 for an age verification (0 or missing is sent to the API; `True`, `False`, `18.0`, `0.0` and `"18"` are refused here), or is not 0 for an ID verification. A missing `min_age` on a website that is not in Auto Mode gets the same code from the API. |
 | `INVALID_VERIFICATION_MODE` | `purpose="id_verification"` with `verification_mode="facial"` |
 
 The API checks the same rules again and has a few of its own, which reach you
@@ -153,15 +164,26 @@ URL: anyone can edit a URL. Grant access only when both hold:
 
 - `session.external_user_id` is the user your backend started the
   verification for (from your own session or login);
-- `session.proves_age(REQUIRED_MIN_AGE)`: `verified` is true and the age band
+- `session.proves_age(REQUIRED_MIN_AGE)`: `verified` is true and the gate
   (`checks.age.gate`) is present and at least the age your backend requires.
-  An ID verification result has no band and proves no age. It does not need
-  `checks.age.passed`: a returning user who reuses an age proven earlier on
-  their Xident ID (`verification_type` `xident_id`) gets a verified result
-  with the band, but no new age check ran in that session.
+  An ID verification result has no gate and proves no age. It does not need
+  `checks.age.passed`, which is false on a Xident ID reuse and an EU wallet
+  pass: a returning user who reuses an age proven earlier on their Xident ID
+  (`verification_type` `xident_id`) gets a verified result with the gate, but
+  no new age check ran in that session.
+
+`checks.age.gate` is the session's `min_age` as stored (12 to 25), whatever
+completed the session. A session started at 19 reports 19, also when the
+camera checked it with the 21 model, so a backend that requires 21 refuses
+it. In Auto Mode the gate differs per country (the highest of the local rule
+for the visitor's country, the content category's default where there is
+none, the website's saved minimum age and the init `min_age`). In Auto Mode,
+pass `proves_age()` the lowest age your backend itself accepts, or compare
+`checks.age.gate` with your own rule for the visitor's country. A higher value
+only refuses visitors the session passed; it never lets one through.
 
 A result from a test key carries `test: true` (`session.test`): the session
-settled at once with no real check, yet it is verified and carries the band.
+settled at once with no real check, yet it is verified and carries the gate.
 `proves_age()` refuses it. In local development with a test key you can opt in
 with `session.proves_age(REQUIRED_MIN_AGE, allow_test=True)`; never do that in
 production code.
@@ -179,8 +201,9 @@ session.is_terminal()    # True if no more changes possible
 session.proves_age(21)   # True only if verified, not a test-key result, AND checks.age.gate >= 21
 session.test             # True for a test-key result: it grants nothing
 session.external_user_id # the user_id your backend sent to init: compare it with your user
-session.age_bracket()    # the band proved (e.g. 21), by the same rule as proves_age(): verified, not a
-                         # test-key result, checks.age.gate present; None for id_verification
+session.age_bracket()    # the minimum age proved (e.g. 19: the stored min_age, not always a band), by the
+                         # same rule as proves_age(): verified, not a test-key result, checks.age.gate
+                         # present; None for id_verification
 session.method()         # "full" | "age_check" | "xident_id" | "eu_wallet"
 session.status           # SessionStatus.SUCCESS
 session.reason           # "" on success; e.g. "age_below_threshold" on failure

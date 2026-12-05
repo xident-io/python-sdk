@@ -39,8 +39,8 @@ if ALLOW_TEST_RESULTS and secret_key.startswith(("sk_live_", "ak_live_")):
     sys.exit(1)
 
 # The age YOUR site requires, decided here on the server and never taken from
-# the browser. 12 to 25; Xident rounds it up to the next of 12, 15, 18, 21 or
-# 25 (19 is enforced as 21).
+# the browser. 12 to 25. Checked exactly on a document (19 stays 19); the camera
+# check starts from the next of 12, 15, 18, 21 or 25 at or above it.
 REQUIRED_MIN_AGE = 18
 
 # Your own identifier for the person, from your session or login. It must be
@@ -77,9 +77,9 @@ try:
         # person's callback. Never grant anything on it.
         print("This result belongs to another user")
     elif session.proves_age(REQUIRED_MIN_AGE, allow_test=ALLOW_TEST_RESULTS):
-        # Verified, and its age band covers your age. An ID
-        # verification (no age band) or an 18+ result at a 21+ site is False.
-        print(f"Verified! Age band: {session.checks.age.gate}+")
+        # Verified, and its gate covers your age. An ID
+        # verification (no age gate) or an 18+ result at a 21+ site is False.
+        print(f"Verified! Minimum age proven: {session.checks.age.gate}+")
         print(f"Method: {session.method()}")  # "full", "age_check", "xident_id", ...
         if session.checks.document.performed:
             print(f"Document country: {session.checks.document.country}")
