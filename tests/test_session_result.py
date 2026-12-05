@@ -332,8 +332,8 @@ class TestSessionResult:
         assert result.age_bracket() == 21
 
     def test_age_bracket_none_when_not_verified(self) -> None:
-        """The same rule as proves_age: the band comes from a verified result.
-        A payload without ``verified`` (an old deployment) proves no band."""
+        """The same rule as proves_age: the gate comes from a verified result.
+        A payload without ``verified`` (an old deployment) proves no age."""
         result = SessionResult.from_dict(
             {
                 "token": "xtk_s",

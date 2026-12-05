@@ -96,10 +96,20 @@ class InitParams(_InitParamsRequired, total=False):
         callback_url: URL where user is redirected after verification (required).
         user_id: Required. Your own identifier for the person being verified.
             It comes back on the callback and in the result.
-        min_age: Required for "age_verification": a whole number from 12 to
-            25. Xident rounds it up to the next of 12, 15, 18, 21 or 25 and
-            enforces that band, so 19 is enforced as 21. An
-            "id_verification" takes no min_age.
+        min_age: For "age_verification": a whole number from 12 to 25,
+            unless the website uses Auto Mode (a content category). Xident
+            stores it exactly: an ID document is checked at that age, and the
+            camera check starts from the next of 12, 15, 18, 21 or 25 at or
+            above it; the strictness setting and country rules can make it
+            use an older model age. So 19 is checked at 19 on a document and
+            from 21 on the camera. In Auto Mode you may leave it out: the
+            session then uses the highest of three ages: the local rule for
+            the visitor's country (the content category's default where there
+            is none), the website's own saved minimum age, and a min_age you
+            send, so a min_age you send can only raise it. Without Auto Mode
+            the API refuses a missing min_age with INVALID_MIN_AGE. An
+            "id_verification" takes no min_age (leave it out, or pass 0).
+            Xident recommends Auto Mode without min_age.
         success_url: Override redirect URL on success.
         failed_url: Override redirect URL on failure.
         theme: Widget theme ("light", "dark", "system").

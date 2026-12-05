@@ -24,8 +24,8 @@ app.add_middleware(SessionMiddleware, secret_key=os.environ["SESSION_SECRET"])
 xident_client = AsyncXident(api_key=os.environ["XIDENT_SECRET_KEY"])
 
 # The age YOUR site requires, decided here on the server and never taken from
-# the request. 12 to 25; Xident rounds it up to the next of 12, 15, 18, 21 or
-# 25 (19 is enforced as 21).
+# the request. 12 to 25. Checked exactly on a document (19 stays 19); the camera
+# check starts from the next of 12, 15, 18, 21 or 25 at or above it.
 REQUIRED_MIN_AGE = 18
 
 
@@ -89,8 +89,8 @@ async def verification_callback(request: Request, token: str):
     if result.external_user_id != current_user_id(request):
         return JSONResponse({"error": "This verification belongs to another user"}, status_code=403)
 
-    # Verified, and its age band covers REQUIRED_MIN_AGE. An
-    # ID verification result (no age band) or an 18+ result at a 21+ site is
+    # Verified, and its gate covers REQUIRED_MIN_AGE. An
+    # ID verification result (no age gate) or an 18+ result at a 21+ site is
     # not enough.
     if result.proves_age(REQUIRED_MIN_AGE):
         return {

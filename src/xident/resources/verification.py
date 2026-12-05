@@ -16,10 +16,9 @@ from ..responses.init_result import InitResult
 from ..responses.session_result import SessionResult
 
 #: The minimum age an age verification may ask for, in years. The browser age
-#: models decide only five ages (12, 15, 18, 21 and 25), so the API refuses
-#: anything outside 12 to 25 and rounds a value inside it UP to the next of
-#: those bands (19 is enforced as 21). The SDK checks the range only; the
-#: rounding happens in one place, the API.
+#: models decide only 12, 15, 18, 21 and 25, so the API refuses anything
+#: outside 12 to 25. Inside it, the API stores the age exactly (19 stays 19).
+#: The SDK checks the range only and sends the value as given.
 _MIN_AGE_FLOOR = 12
 _MIN_AGE_CEILING = 25
 
@@ -29,8 +28,7 @@ _MISSING_USER_ID_MESSAGE = (
     "user_id is required: pass your own identifier for the person being verified"
 )
 _INVALID_MIN_AGE_MESSAGE = (
-    "min_age must be between 12 and 25; it is rounded up to the next of 12, 15, 18, "
-    "21 or 25 (19 is enforced as 21). An id_verification takes no min_age."
+    "min_age must be a whole number from 12 to 25. An id_verification takes no min_age."
 )
 _INVALID_PURPOSE_MESSAGE = "purpose must be 'age_verification' or 'id_verification'"
 _ID_FACIAL_MESSAGE = (
@@ -67,6 +65,11 @@ def _validate_init(
     first gives the caller the API's error code without a network round trip,
     and keeps a request that can only fail from leaving the process.
 
+    One rule is left to the API: an age verification with no ``min_age``
+    (``None`` or 0). A website in Auto Mode (a content category) may leave it
+    out, and only the API knows whether the website is in Auto Mode. A
+    website that is not gets 400 ``INVALID_MIN_AGE`` from the API itself.
+
     Raises:
         ValidationError: ``MISSING_USER_ID``, ``INVALID_PURPOSE``,
             ``INVALID_MIN_AGE`` or ``INVALID_VERIFICATION_MODE``, checked in
@@ -87,13 +90,13 @@ def _validate_init(
             raise _local_validation_error(_ID_FACIAL_MESSAGE, "INVALID_VERIFICATION_MODE")
         return
 
-    # An age verification (the default) needs an age the browser models can
-    # decide.
-    if (
-        min_age is None
-        or not _is_whole_number(min_age)
-        or not _MIN_AGE_FLOOR <= min_age <= _MIN_AGE_CEILING
-    ):
+    # An age verification (the default). A missing age, or a whole-number 0
+    # (which the API reads the same way), is left to the API: a website in
+    # Auto Mode may leave it out. False and 0.0 are not whole numbers and are
+    # still refused here. An age that is sent must be 12 to 25.
+    if min_age is None or (_is_whole_number(min_age) and min_age == 0):
+        return
+    if not _is_whole_number(min_age) or not _MIN_AGE_FLOOR <= min_age <= _MIN_AGE_CEILING:
         raise _local_validation_error(_INVALID_MIN_AGE_MESSAGE, "INVALID_MIN_AGE")
 
 
@@ -138,11 +141,21 @@ class Verification:
             callback_url: URL where user is redirected after verification.
             user_id: Required. Your own identifier for the person being
                 verified. It comes back on the callback and in the result.
-            min_age: Required for "age_verification": a whole number from 12
-                to 25. Xident rounds it up to the next of 12, 15, 18, 21 or 25
-                and enforces that band, so 19 is enforced as 21. The SDK sends
-                the value as given. An "id_verification" takes no min_age
-                (leave it out, or pass 0).
+            min_age: For "age_verification": a whole number from 12 to 25,
+                unless the website uses Auto Mode (a content category).
+                Xident stores it exactly: an ID document is checked at that
+                age, and the camera check starts from the next of 12, 15, 18,
+                21 or 25 at or above it; the strictness setting and country
+                rules can make it use an older model age. So 19 is checked at
+                19 on a document and from 21 on the camera. In Auto Mode you
+                may leave it out: the session then uses the highest of three
+                ages: the local rule for the visitor's country (the content
+                category's default where there is none), the website's own
+                saved minimum age, and a min_age you send, so a min_age you
+                send can only raise it. Without Auto Mode the API refuses a
+                missing min_age with INVALID_MIN_AGE. The SDK sends the value
+                as given. An "id_verification" takes no min_age (leave it
+                out, or pass 0). Xident recommends Auto Mode without min_age.
             success_url: Override redirect URL on success.
             failed_url: Override redirect URL on failure.
             theme: Widget theme ("light", "dark", "system").
@@ -181,7 +194,8 @@ class Verification:
                 (``INVALID_PURPOSE``), ``min_age`` is outside the rules above
                 (``INVALID_MIN_AGE``), or "id_verification" is combined with
                 "facial" (``INVALID_VERIFICATION_MODE``). Also when the API
-                refuses a parameter (HTTP 400).
+                refuses a parameter (HTTP 400), for example a missing
+                ``min_age`` on a website that is not in Auto Mode.
             AuthenticationError: If the API key is invalid. (A public key,
                 ``pk_``, never gets this far: the client refuses it when it is
                 built, and the API answers it with 403 ``SECRET_KEY_REQUIRED``.)
@@ -279,11 +293,21 @@ class AsyncVerification:
             callback_url: URL where user is redirected after verification.
             user_id: Required. Your own identifier for the person being
                 verified. It comes back on the callback and in the result.
-            min_age: Required for "age_verification": a whole number from 12
-                to 25. Xident rounds it up to the next of 12, 15, 18, 21 or 25
-                and enforces that band, so 19 is enforced as 21. The SDK sends
-                the value as given. An "id_verification" takes no min_age
-                (leave it out, or pass 0).
+            min_age: For "age_verification": a whole number from 12 to 25,
+                unless the website uses Auto Mode (a content category).
+                Xident stores it exactly: an ID document is checked at that
+                age, and the camera check starts from the next of 12, 15, 18,
+                21 or 25 at or above it; the strictness setting and country
+                rules can make it use an older model age. So 19 is checked at
+                19 on a document and from 21 on the camera. In Auto Mode you
+                may leave it out: the session then uses the highest of three
+                ages: the local rule for the visitor's country (the content
+                category's default where there is none), the website's own
+                saved minimum age, and a min_age you send, so a min_age you
+                send can only raise it. Without Auto Mode the API refuses a
+                missing min_age with INVALID_MIN_AGE. The SDK sends the value
+                as given. An "id_verification" takes no min_age (leave it
+                out, or pass 0). Xident recommends Auto Mode without min_age.
             success_url: Override redirect URL on success.
             failed_url: Override redirect URL on failure.
             theme: Widget theme ("light", "dark", "system").
@@ -322,7 +346,8 @@ class AsyncVerification:
                 (``INVALID_PURPOSE``), ``min_age`` is outside the rules above
                 (``INVALID_MIN_AGE``), or "id_verification" is combined with
                 "facial" (``INVALID_VERIFICATION_MODE``). Also when the API
-                refuses a parameter (HTTP 400).
+                refuses a parameter (HTTP 400), for example a missing
+                ``min_age`` on a website that is not in Auto Mode.
             AuthenticationError: If the API key is invalid. (A public key,
                 ``pk_``, never gets this far: the client refuses it when it is
                 built, and the API answers it with 403 ``SECRET_KEY_REQUIRED``.)

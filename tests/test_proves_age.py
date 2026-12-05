@@ -69,7 +69,7 @@ TEST_MODE_21 = "tenant_result_v1_test_mode.json"
 class TestProvesAge:
     @pytest.mark.parametrize("min_age", [12, 15, 18, 19, 20, 21])
     def test_gate_21_proves_every_age_up_to_21(self, min_age: int) -> None:
-        # 19 and 20 are enforced as band 21, so a gate-21 result proves them.
+        # A gate-21 result proves every lower age too, 19 and 20 included.
         assert SessionResult.from_dict(load(AGE_21)).proves_age(min_age) is True
 
     @pytest.mark.parametrize("min_age", [22, 25])
@@ -82,6 +82,17 @@ class TestProvesAge:
         result = SessionResult.from_dict(data)
         assert result.is_verified()  # a real success...
         assert result.proves_age(21) is False  # ...that does not prove 21
+
+    def test_a_gate_19_result_proves_19_and_not_21(self) -> None:
+        # Since api 53764a0b (2026-11-16) a session stores min_age exactly,
+        # and the gate is that stored age. A session started at 19 reports
+        # 19, also when the camera checked it with the 21 model.
+        data = load(AGE_21)
+        data["checks"]["age"]["gate"] = 19
+        result = SessionResult.from_dict(data)
+        assert result.proves_age(19) is True
+        assert result.proves_age(21) is False
+        assert result.age_bracket() == 19
 
     @pytest.mark.parametrize("min_age", [12, 18, 25])
     def test_an_id_verification_proves_no_age(self, min_age: int) -> None:

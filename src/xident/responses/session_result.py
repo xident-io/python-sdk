@@ -45,8 +45,14 @@ class AgeCheck:
     Attributes:
         performed: Whether the check ran at all.
         passed: Whether it passed. Meaningless if ``performed`` is False.
-        gate: The age threshold (12, 15, 18, 21, 25) it was checked against,
-            or None if not performed.
+        gate: The session's ``min_age`` as stored (12 to 25), whatever
+            completed the session. A session started at 19 reports 19, also
+            when the camera checked it with the 21 model, so a backend that
+            requires 21 refuses it. In Auto Mode the gate differs per country
+            (the highest of the local rule for the visitor's country, the
+            content category's default where there is none, the website's
+            saved minimum age and the init ``min_age``). None for an
+            ``id_verification``, which has no gate.
     """
 
     performed: bool = False
@@ -388,7 +394,12 @@ class SessionResult:
         return self.status.is_terminal
 
     def age_bracket(self, *, allow_test: bool = False) -> int | None:
-        """The age band this result proves (12, 15, 18, 21 or 25), or None.
+        """The minimum age this result proves, or None.
+
+        For the current result shape this is ``checks.age.gate`` of a passed
+        session. It is the session's ``min_age`` as stored, for example 19,
+        so it is not always one of 12, 15, 18, 21 or 25. The name is
+        historical.
 
         The same rule as :meth:`proves_age`, so the two never disagree:
         ``verified`` is true, the result is not a test-mode verdict (unless
@@ -421,10 +432,16 @@ class SessionResult:
 
         Pass the minimum age YOUR backend requires (the value it sent to
         ``init``, 12 to 25). True only when ``verified`` is true, the result
-        is not a test-mode verdict, and the age band the session was checked
-        against (``checks.age.gate``) is present and at least ``min_age``.
-        The API enforces a band (19 is enforced as 21), so a result for
-        ``min_age=19`` carries gate 21 and proves 19.
+        is not a test-mode verdict, and the session's stored minimum age
+        (``checks.age.gate``) is present and at least ``min_age``. The gate
+        is the ``min_age`` you sent, so a session started with your own
+        ``min_age`` proves it when it passes. A session started at 19 has
+        gate 19: it proves 19, and it does not prove 21.
+
+        In Auto Mode, pass the lowest age your backend itself accepts, or
+        compare ``checks.age.gate`` with your own rule for the visitor's
+        country. A higher value only refuses visitors the session passed; it
+        never lets one through. Never pass 0 (it raises ``ValueError``).
 
         ``checks.age.passed`` is deliberately not required: a returning user
         who reuses an age already proven on their Xident ID
