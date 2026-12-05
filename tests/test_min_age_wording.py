@@ -6,8 +6,10 @@ age up to one of 12, 15, 18, 21 or 25, and a website in Auto Mode may leave
 ``min_age`` out. These checks keep the old rounding text out of what a
 developer reads: the README, the library source and the examples.
 
-Whitespace is collapsed first, so a phrase wrapped over two lines is still
-found. CHANGELOG-style history is not read, and neither is this file.
+A leading comment marker ("#", "#:", " * ", "//") is removed from each line
+and whitespace is then collapsed, so a phrase wrapped over two lines, comment
+lines included, is still found. CHANGELOG-style history is not read, and
+neither is this file.
 (projects plans/sdk-min-age-texts.md)
 """
 
@@ -46,8 +48,11 @@ STALE = [
 ]
 
 
+_COMMENT_MARKER = re.compile(r"^\s*(\*|#:?|//)\s?", re.M)
+
+
 def flat(text: str) -> str:
-    return re.sub(r"\s+", " ", text)
+    return re.sub(r"\s+", " ", _COMMENT_MARKER.sub("", text))
 
 
 def stale_hits(text: str) -> list[str]:
@@ -81,6 +86,9 @@ def test_no_rounding_text(path: Path) -> None:
         "the age gate (the band 12, 15, 18, 21 or 25)",
         "the gate is the session's band",
         "The SDK sends min_age as given; the API rounds it.",
+        # Wrapped across comment lines: the "#" or " * " must not split it.
+        "so 19 is enforced\n    # as 21",
+        "the API rounds\n     * it",
     ],
 )
 def test_the_guard_catches_known_stale_phrases(phrase: str) -> None:

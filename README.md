@@ -142,7 +142,7 @@ the website is in Auto Mode.
 | `error_code` | When |
 |---|---|
 | `MISSING_USER_ID` | `user_id` is `None`, empty or only spaces |
-| `INVALID_MIN_AGE` | `min_age` is outside 12 to 25 (and not 0) for an age verification, or not 0 for an ID verification. A missing `min_age` on a website that is not in Auto Mode gets the same code from the API. |
+| `INVALID_MIN_AGE` | `min_age` is not a whole number from 12 to 25 for an age verification (0 or missing is sent to the API; `True`, `False`, `18.0`, `0.0` and `"18"` are refused here), or is not 0 for an ID verification. A missing `min_age` on a website that is not in Auto Mode gets the same code from the API. |
 | `INVALID_VERIFICATION_MODE` | `purpose="id_verification"` with `verification_mode="facial"` |
 
 The API checks the same rules again and has a few of its own, which reach you
