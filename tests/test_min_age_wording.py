@@ -45,6 +45,7 @@ STALE = [
     re.compile(r"the band 12", re.I),
     re.compile(r"session'?s band", re.I),
     re.compile(r"\brounds? it\b", re.I),
+    re.compile(r"\bthe band (the session|it was)\b", re.I),
 ]
 
 
@@ -72,28 +73,39 @@ def test_no_rounding_text(path: Path) -> None:
     assert stale_hits(path.read_text(encoding="utf-8")) == []
 
 
-@pytest.mark.parametrize(
-    "phrase",
-    [
-        "Xident rounds it up to the next of 12, 15, 18, 21 or 25",
-        "so 19 is Enforced As 21",
-        "min_age is rounded\n  up to the next band",
-        "it rounds to the band",
-        "The API enforces a band (19 is enforced as 21)",
-        "19 and 20 are enforced as band 21",
-        "19 is checked as 21",
-        "Verified! Age band: 21+",
-        "the age gate (the band 12, 15, 18, 21 or 25)",
-        "the gate is the session's band",
-        "The SDK sends min_age as given; the API rounds it.",
-        # Wrapped across comment lines: the "#" or " * " must not split it.
-        "so 19 is enforced\n    # as 21",
-        "the API rounds\n     * it",
-    ],
-)
+KNOWN_STALE_PHRASES = [
+    "Xident rounds it up to the next of 12, 15, 18, 21 or 25",
+    "so 19 is Enforced As 21",
+    "min_age is rounded\n  up to the next band",
+    "it rounds to the band",
+    "The API enforces a band (19 is enforced as 21)",
+    "19 and 20 are enforced as band 21",
+    "19 is checked as 21",
+    "Verified! Age band: 21+",
+    "the age gate (the band 12, 15, 18, 21 or 25)",
+    "the gate is the session's band",
+    "The SDK sends min_age as given; the API rounds it.",
+    # Wrapped across comment lines: the "#" or " * " must not split it.
+    "so 19 is enforced\n    # as 21",
+    "the API rounds\n     * it",
+    "the gate, the band the session was checked against",
+    "the API enforces that band for the session",
+    "the API turns 19 into 21",
+    "the API enforces the band",
+]
+
+
+@pytest.mark.parametrize("phrase", KNOWN_STALE_PHRASES)
 def test_the_guard_catches_known_stale_phrases(phrase: str) -> None:
     # Fails if a pattern is loosened so far that it misses a known stale phrase.
     assert stale_hits(phrase) != []
+
+
+@pytest.mark.parametrize("pattern", STALE, ids=lambda p: p.pattern)
+def test_every_stale_pattern_catches_a_known_phrase(pattern: re.Pattern[str]) -> None:
+    # Fails if a pattern is removed or broken while another pattern still
+    # catches the same phrases, so each pattern keeps a phrase of its own.
+    assert any(pattern.search(flat(p)) for p in KNOWN_STALE_PHRASES), pattern.pattern
 
 
 @pytest.mark.parametrize(
