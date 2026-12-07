@@ -85,7 +85,7 @@ class Xident:
 
     @functools.cached_property
     def blacklist(self) -> Blacklist:
-        """Blacklist resource -- manage your tenant's face blacklist."""
+        """Blacklist resource -- manage your website's face blacklist."""
         return Blacklist(self._http)
 
     @functools.cached_property
@@ -171,7 +171,7 @@ class AsyncXident:
 
     @functools.cached_property
     def blacklist(self) -> AsyncBlacklist:
-        """Blacklist resource -- manage your tenant's face blacklist (async)."""
+        """Blacklist resource -- manage your website's face blacklist (async)."""
         return AsyncBlacklist(self._http)
 
     @functools.cached_property

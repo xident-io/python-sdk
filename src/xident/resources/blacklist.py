@@ -1,4 +1,4 @@
-"""Blacklist resource -- manage your tenant's face blacklist.
+"""Blacklist resource -- manage your website's face blacklist.
 
 Provides both synchronous and asynchronous interfaces.
 

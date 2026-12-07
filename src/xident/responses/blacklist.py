@@ -15,7 +15,7 @@ from typing import Any
 
 @dataclass(frozen=True)
 class BlacklistEntry:
-    """One active blacklist entry, as visible to the tenant.
+    """One active blacklist entry, as visible to the website's key.
 
     Attributes:
         id: Entry identifier (use with ``client.blacklist.remove()``).

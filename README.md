@@ -287,6 +287,10 @@ Enroll a face for one of your users, then verify a new selfie against it
 you poll for the pass/fail verdict. The API never returns confidence scores
 or biometric data.
 
+Your users are per website: a secret key registers, verifies, reads and
+deletes only the users of its own website (project). Agent keys cannot use
+face 2FA: the API answers them with a 403.
+
 ```python
 # Enroll (or replace) a user's face — free of charge
 challenge = client.face_2fa.register(user_id="user_42", image=base64_selfie)
@@ -315,8 +319,12 @@ All methods are also available on `AsyncXident` (`await client.face_2fa...`).
 
 ## Blacklist
 
-Manage your tenant's face blacklist. Entries are added by **session** or by
-**image** — the face embedding is derived server-side and never returned.
+Manage your website's face blacklist. Each entry belongs to one website
+(project): the website of the session it came from, or of the key that added
+the image. Only that website's verifications are checked against it, and
+`list()` and `remove()` see only your own website's entries. Entries are added
+by **session** or by **image** — the face embedding is derived server-side and
+never returned.
 Adding is asynchronous: the entry appears in `list()` once processed.
 
 ```python
