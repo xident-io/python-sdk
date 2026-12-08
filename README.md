@@ -288,8 +288,10 @@ you poll for the pass/fail verdict. The API never returns confidence scores
 or biometric data.
 
 Your users are per website: a secret key registers, verifies, reads and
-deletes only the users of its own website (project). Agent keys cannot use
-face 2FA: the API answers them with a 403.
+deletes only the users of its own website (project). Agent credentials (`ak_`,
+`xat_`) cannot use face 2FA: verify and the user lookup answer
+`403 AGENT_KEY_CANNOT_USE_FACE_2FA`, register and delete answer
+`403 AGENT_KEY_FORBIDDEN`, and the status of a challenge answers `404`.
 
 ```python
 # Enroll (or replace) a user's face — free of charge
@@ -322,7 +324,9 @@ All methods are also available on `AsyncXident` (`await client.face_2fa...`).
 Manage your website's face blacklist. Each entry belongs to one website
 (project): the website of the session it came from, or of the key that added
 the image. Only that website's verifications are checked against it, and
-`list()` and `remove()` see only your own website's entries. Entries are added
+`list()` and `remove()` see only your own website's entries. An agent
+credential (`ak_`, `xat_`) gets `403 AGENT_KEY_FORBIDDEN` on every blacklist
+call, `list()` included. Entries are added
 by **session** or by **image** — the face embedding is derived server-side and
 never returned.
 Adding is asynchronous: the entry appears in `list()` once processed.
