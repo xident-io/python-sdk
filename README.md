@@ -291,7 +291,9 @@ Your users are per website: a secret key registers, verifies, reads and
 deletes only the users of its own website (project). Agent credentials (`ak_`,
 `xat_`) cannot use face 2FA: verify and the user lookup answer
 `403 AGENT_KEY_CANNOT_USE_FACE_2FA`, register and delete answer
-`403 AGENT_KEY_FORBIDDEN`, and the status of a challenge answers `404`.
+`403 AGENT_KEY_FORBIDDEN`, and the status of a challenge answers `404` (only
+a challenge created before this change, in December 2026, can still be
+read, for 30 days).
 
 ```python
 # Enroll (or replace) a user's face — free of charge
