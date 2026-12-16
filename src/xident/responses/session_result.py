@@ -2,7 +2,7 @@
 
 Mirrors the v1 tenant result contract -- the frozen `data` shape of
 `GET /result/{token}`: `token, status, verified, reason, verification_type,
-ip_country, external_user_id, checks{liveness, age, document, face_match},
+ip_country, external_user_id, website_public_key, checks{liveness, age, document, face_match},
 created_at, completed_at, expires_at`. That contract is additive-only (see the golden
 fixture `tests/testdata/tenant_result_v1.golden.json`, copied byte-for-byte
 from the API repo), so `from_dict` stays as tolerant of unrecognised or
@@ -336,6 +336,14 @@ class SessionResult:
             :meth:`proves_age` refuses it unless you opt in with
             ``allow_test=True``. False on every live session (the API omits
             the field there).
+        website_public_key: The public key of the website (project) that
+            started the session: ``pk_live_...`` or ``pk_test_...``, or the
+            ``akp_...`` key of the grant for a session started with an agent
+            OAuth token. When it is not None, check that it equals your own
+            public key. None when the API did not send it: on a webhook
+            delivery first queued before the API added the field, and on that
+            delivery's retries and resends. None never means another website:
+            then rely on the key or webhook secret you used.
     """
 
     token: str
@@ -351,6 +359,7 @@ class SessionResult:
     completed_at: str | None = None
     expires_at: str | None = None
     test: bool = False
+    website_public_key: str | None = None
 
     @property
     def id(self) -> str:
@@ -519,4 +528,5 @@ class SessionResult:
             completed_at=data.get("completed_at"),
             expires_at=data.get("expires_at"),
             test=data.get("test") is True,
+            website_public_key=data.get("website_public_key"),
         )

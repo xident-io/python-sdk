@@ -160,10 +160,16 @@ words the result endpoint uses), `token` (the **result** token `xtk_...`, which
 is different from the init token `xit_...`), and `user_id`.
 Always re-verify the result server-side with `get_result()` — never trust the
 callback query parameters, and never take the user from the `user_id` in the
-URL: anyone can edit a URL. Grant access only when both hold:
+URL: anyone can edit a URL. Grant access only when all of these hold:
 
 - `session.external_user_id` is the user your backend started the
   verification for (from your own session or login);
+- when `session.website_public_key` is not `None`, it equals your own public
+  key (`pk_live_...` or `pk_test_...`; for a session started with an agent
+  OAuth token, the `akp_...` key of its grant). It is `None` on a webhook
+  delivery first queued before the API added the field, and on that
+  delivery's retries and resends. `None` never means another website: then
+  rely on the key or webhook secret you used;
 - `session.proves_age(REQUIRED_MIN_AGE)`: `verified` is true and the gate
   (`checks.age.gate`) is present and at least the age your backend requires.
   An ID verification result has no gate and proves no age. It does not need
@@ -201,6 +207,8 @@ session.is_terminal()    # True if no more changes possible
 session.proves_age(21)   # True only if verified, not a test-key result, AND checks.age.gate >= 21
 session.test             # True for a test-key result: it grants nothing
 session.external_user_id # the user_id your backend sent to init: compare it with your user
+session.website_public_key # the public key of the website that started the session
+                         # (pk_live_... / pk_test_..., or akp_... for agent OAuth), or None when absent
 session.age_bracket()    # the minimum age proved (e.g. 19: the stored min_age, not always a band), by the
                          # same rule as proves_age(): verified, not a test-key result, checks.age.gate
                          # present; None for id_verification

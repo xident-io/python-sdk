@@ -58,9 +58,16 @@ def _dropped(data: dict[str, Any], obj: Any, prefix: str = "") -> list[str]:
     return sorted(missing)
 
 
-def test_no_wire_field_is_dropped(golden: dict[str, Any]) -> None:
-    result = SessionResult.from_dict(golden)
-    dropped = _dropped(golden, result)
+# The website golden holds website_public_key, which the base golden omits,
+# so the round trip reads it too: a dataclass that forgot that field would
+# pass on the base golden alone.
+@pytest.mark.parametrize(
+    "fixture", ["tenant_result_v1.golden.json", "tenant_result_v1_website.golden.json"]
+)
+def test_no_wire_field_is_dropped(fixture: str) -> None:
+    data = json.loads((GOLDEN.parent / fixture).read_text(encoding="utf-8"))
+    result = SessionResult.from_dict(data)
+    dropped = _dropped(data, result)
     assert not dropped, (
         "SessionResult has no field for these keys, so the API sends them and "
         f"this SDK discards them: {dropped}. Add the fields; do not trim the fixture."
