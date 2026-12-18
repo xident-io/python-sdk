@@ -22,6 +22,7 @@ from xident import Xident
 client = Xident(api_key="sk_live_...")
 
 REQUIRED_MIN_AGE = 18  # the age YOUR site requires, decided on the server
+OUR_PUBLIC_KEY = "pk_live_..."  # YOUR website's public key (pk_live_... or pk_test_...)
 
 # Create an init token (server side only, with your secret key)
 result = client.verification.init(
@@ -36,6 +37,9 @@ session = client.verification.get_result(token_from_callback)
 if (
     session.external_user_id == str(current_user.id)  # the result is this user's
     and session.proves_age(REQUIRED_MIN_AGE)         # and proves the age you need
+    # and, when it names a website, names yours (None is an old webhook
+    # delivery, never another website)
+    and session.website_public_key in (None, OUR_PUBLIC_KEY)
 ):
     print(f"Verified! Minimum age proven: {session.checks.age.gate}+")
 ```
@@ -160,10 +164,23 @@ words the result endpoint uses), `token` (the **result** token `xtk_...`, which
 is different from the init token `xit_...`), and `user_id`.
 Always re-verify the result server-side with `get_result()` — never trust the
 callback query parameters, and never take the user from the `user_id` in the
-URL: anyone can edit a URL. Grant access only when both hold:
+URL: anyone can edit a URL. Grant access only when all of these hold:
 
 - `session.external_user_id` is the user your backend started the
   verification for (from your own session or login);
+- when `session.website_public_key` is not `None`, it equals your own public
+  key (`pk_live_...` or `pk_test_...`). It is `None` on a webhook delivery
+  first queued before the API added the field, and on that delivery's
+  retries and resends. `None` never means another website: then rely on the
+  key or webhook secret you used. For a session started with an agent OAuth
+  access token (`xat_...`), the value is the `akp_...` public key of the key
+  that the token's grant created. It never equals a website's `pk_` key, nor
+  the key of another grant (a new consent creates a new grant with a new
+  `akp_` key). A result read with an `xat_` token finds only sessions of the
+  token's own grant (any other session answers 404), so such a result always
+  carries that grant's key. To compare it, the agent can read the same key in
+  the `api_key` field of `GET /verify/v1/init/{token}` for the init token it
+  received, until that token expires 10 minutes after the init;
 - `session.proves_age(REQUIRED_MIN_AGE)`: `verified` is true and the gate
   (`checks.age.gate`) is present and at least the age your backend requires.
   An ID verification result has no gate and proves no age. It does not need
@@ -201,6 +218,8 @@ session.is_terminal()    # True if no more changes possible
 session.proves_age(21)   # True only if verified, not a test-key result, AND checks.age.gate >= 21
 session.test             # True for a test-key result: it grants nothing
 session.external_user_id # the user_id your backend sent to init: compare it with your user
+session.website_public_key # the public key of the website that started the session
+                         # (pk_live_... / pk_test_..., or akp_... for agent OAuth), or None when absent
 session.age_bracket()    # the minimum age proved (e.g. 19: the stored min_age, not always a band), by the
                          # same rule as proves_age(): verified, not a test-key result, checks.age.gate
                          # present; None for id_verification
@@ -273,7 +292,11 @@ print(event["data"])  # the same result get_result() returns, as a dict
 # Apply the callback's rules to it before you grant anything:
 from xident import SessionResult
 result = SessionResult.from_dict(event["data"])
-if result.external_user_id == str(your_user_id) and result.proves_age(REQUIRED_MIN_AGE):
+if (
+    result.external_user_id == str(your_user_id)
+    and result.proves_age(REQUIRED_MIN_AGE)
+    and result.website_public_key in (None, OUR_PUBLIC_KEY)
+):
     ...
 
 # Or verify signature only
