@@ -1,6 +1,8 @@
 """
 Xident Python SDK -- Basic Integration Example
 
+This example needs version 3.5.0 or later of this package.
+
 This shows the full verification flow:
 1. Create init token using your SECRET key (server-side only)
 2. Redirect user to verification widget
@@ -70,7 +72,11 @@ demo_token = "xtk_demo_token"  # Replace with actual token from callback
 try:
     session = client.verification.get_result(demo_token)
 
-    if session.status is SessionStatus.PENDING_TENANT_REVIEW:
+    if session.external_user_id != USER_ID:
+        # Somebody else's result: a token copied from another person's callback.
+        # Ask this first, and never grant anything on it.
+        print("This result belongs to another user")
+    elif session.status is SessionStatus.PENDING_TENANT_REVIEW:
         # The decision comes as the webhook review.approved or review.rejected.
         print("A person still checks the document...")
     elif session.status is SessionStatus.AWAITING_RETAKE:
@@ -78,10 +84,6 @@ try:
         print("The reviewer asked for new photos, please start again")
     elif session.is_pending():
         print("Verification still in progress...")
-    elif session.external_user_id != USER_ID:
-        # A real success for somebody else: a token copied from another
-        # person's callback. Never grant anything on it.
-        print("This result belongs to another user")
     elif session.proves_age(REQUIRED_MIN_AGE, allow_test=ALLOW_TEST_RESULTS):
         # Verified, and its gate covers your age. An ID
         # verification (no age gate) or an 18+ result at a 21+ site is False.
@@ -92,4 +94,5 @@ try:
     else:
         print(f"Not verified for {REQUIRED_MIN_AGE}+ (status {session.status.value})")
 except XidentError as e:
-    print(f"Error checking result: {e}")
+    # Nobody knows yet how it ended, so say neither "failed" nor "under review".
+    print(f"Cannot read the result right now, try again in a few minutes: {e}")

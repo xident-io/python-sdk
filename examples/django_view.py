@@ -1,6 +1,8 @@
 """
 Xident Python SDK -- Django Integration Example
 
+This example needs version 3.5.0 or later of this package.
+
 Add these views to your Django project:
 1. Add URL patterns to urls.py
 2. Configure XIDENT_SECRET_KEY in settings.py
@@ -15,6 +17,7 @@ Usage in urls.py:
     ]
 """
 
+import logging
 import os
 
 from django.conf import settings
@@ -26,6 +29,8 @@ from django.views.decorators.http import require_GET, require_POST
 
 from xident import SessionResult, SessionStatus, Xident, XidentError
 
+logger = logging.getLogger(__name__)
+
 # Initialize once -- reuse across requests
 xident_client = Xident(
     api_key=getattr(settings, "XIDENT_SECRET_KEY", None) or os.environ["XIDENT_SECRET_KEY"]
@@ -35,6 +40,11 @@ xident_client = Xident(
 # the request. 12 to 25. Checked exactly on a document (19 stays 19); the camera
 # check starts from the next of 12, 15, 18, 21 or 25 at or above it.
 REQUIRED_MIN_AGE = 18
+
+TRY_AGAIN = (
+    "We cannot read your result right now."
+    " Please open this page again in a few minutes."
+)
 
 
 @login_required
@@ -73,7 +83,14 @@ def verification_callback(request: HttpRequest) -> HttpResponse:
     try:
         session = xident_client.verification.get_result(token)
     except XidentError:
-        return JsonResponse({"error": "Verification check failed"}, status=500)
+        # Nobody knows yet how it ended, so say neither "failed" nor "under review".
+        logger.exception("Could not read the Xident result")
+        return JsonResponse({"error": TRY_AGAIN}, status=503)
+
+    # Ask first whose result it is: a token copied from another person's callback
+    # can be a real success, or a real review, for somebody else.
+    if session.external_user_id != str(request.user.pk):
+        return JsonResponse({"error": "This verification belongs to another user"}, status=403)
 
     # A person still checks the document. Do not start a new verification: the
     # decision comes as the webhook review.approved or review.rejected.
@@ -85,11 +102,6 @@ def verification_callback(request: HttpRequest) -> HttpResponse:
         return JsonResponse({"status": "verify_again"}, status=202)
     if session.is_pending():
         return JsonResponse({"status": "in_progress"}, status=202)
-
-    # A success that belongs to somebody else (a token copied from another
-    # person's callback) must not verify this account.
-    if session.external_user_id != str(request.user.pk):
-        return JsonResponse({"error": "This verification belongs to another user"}, status=403)
 
     # Verified, and its gate covers REQUIRED_MIN_AGE. An
     # ID verification result (no age gate) or an 18+ result at a 21+ site is

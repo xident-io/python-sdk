@@ -1,6 +1,8 @@
 """
 Xident Python SDK -- Flask Integration Example
 
+This example needs version 3.5.0 or later of this package.
+
 Usage:
     pip install flask xident
     XIDENT_SECRET_KEY=sk_test_xxx FLASK_SECRET_KEY=change-me flask run --app examples/flask_app
@@ -24,6 +26,11 @@ xident_client = Xident(api_key=os.environ["XIDENT_SECRET_KEY"])
 # the request. 12 to 25. Checked exactly on a document (19 stays 19); the camera
 # check starts from the next of 12, 15, 18, 21 or 25 at or above it.
 REQUIRED_MIN_AGE = 18
+
+TRY_AGAIN = (
+    "We cannot read your result right now."
+    " Please open this page again in a few minutes."
+)
 
 
 def current_user_id() -> str:
@@ -66,8 +73,15 @@ def verification_callback():
 
     try:
         result = xident_client.verification.get_result(token)
-    except XidentError as e:
-        return jsonify({"error": str(e)}), 500
+    except XidentError:
+        # Nobody knows yet how it ended, so say neither "failed" nor "under review".
+        app.logger.exception("Could not read the Xident result")
+        return jsonify({"error": TRY_AGAIN}), 503
+
+    # Ask first whose result it is: a token copied from another person's callback
+    # can be a real success, or a real review, for somebody else.
+    if result.external_user_id != current_user_id():
+        return jsonify({"error": "This verification belongs to another user"}), 403
 
     # A person still checks the document. Do not start a new verification: the
     # decision comes as the webhook review.approved or review.rejected.
@@ -79,11 +93,6 @@ def verification_callback():
         return jsonify({"status": "verify_again"}), 202
     if result.is_pending():
         return jsonify({"status": "in_progress"}), 202
-
-    # A success that belongs to somebody else (a token copied from another
-    # person's callback) must not verify this visitor.
-    if result.external_user_id != current_user_id():
-        return jsonify({"error": "This verification belongs to another user"}), 403
 
     # Verified, and its gate covers REQUIRED_MIN_AGE. An
     # ID verification result (no age gate) or an 18+ result at a 21+ site is

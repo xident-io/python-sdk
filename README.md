@@ -14,6 +14,9 @@ pip install xident
 
 Requires Python 3.10+.
 
+This README needs version 3.5.0 or later of this package: `PENDING_TENANT_REVIEW`,
+`AWAITING_RETAKE`, `EXPIRED` and `RETAKEN` are new there.
+
 ## Quick Start
 
 ```python
@@ -275,12 +278,15 @@ A value that this SDK does not know still reads as `PENDING`. (The Go package
 differs: it passes such a word on, and there both helpers are false.)
 
 Give a review, and a reviewer's wish for new photos, an answer of its own in your
-callback:
+callback. Ask first whose result it is: a review is not for a stranger either.
 
 ```python
 from xident import SessionStatus
 
-if session.status is SessionStatus.PENDING_TENANT_REVIEW:
+if session.external_user_id != str(current_user.id):
+    # Somebody else's result: answer 403 and say nothing about it.
+    ...
+elif session.status is SessionStatus.PENDING_TENANT_REVIEW:
     # "Under review". Do not start a new verification: the decision comes as the
     # webhook review.approved or review.rejected.
     ...
@@ -289,6 +295,10 @@ elif session.status is SessionStatus.AWAITING_RETAKE:
     # verification.
     ...
 ```
+
+When `get_result()` raises, nobody knows yet how the check ended. Answer 503 and
+ask the person to open the page again in a few minutes. Say neither "failed" nor
+"under review".
 
 ### Data Match
 
@@ -325,11 +335,13 @@ fails closed.
 ## Webhooks
 
 ```python
+import os
+
 # Verify and parse a webhook event
 event = client.webhooks.construct_event(
     payload=request_body,        # Raw JSON string or bytes
     signature=x_xident_signature,  # X-Xident-Signature header
-    secret="whsec_...",          # Webhook secret from dashboard
+    secret=os.environ["XIDENT_WEBHOOK_SECRET"],  # Webhook secret from dashboard
     tolerance=300,               # Max age in seconds (default: 5 min)
 )
 

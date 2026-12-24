@@ -194,51 +194,28 @@ class TestEveryWordOfTheApi:
             assert code.index(".get_result(") < asked.start() < code.index(".is_pending()")
         assert re.search(r"^from xident import .*\bSessionStatus\b", code, re.M)
 
-    @pytest.mark.parametrize(
-        ("name", "person", "answer"),
-        [
-            (
-                "examples/basic.py",
-                "elif session.external_user_id != USER_ID:",
-                'print("This result belongs to another user")'
-                " elif session.proves_age(REQUIRED_MIN_AGE, allow_test=ALLOW_TEST_RESULTS):",
-            ),
-            (
-                "examples/django_view.py",
-                "if session.external_user_id != str(request.user.pk):",
-                'return JsonResponse({"error": "This verification belongs to another user"},'
-                " status=403) if session.proves_age(REQUIRED_MIN_AGE):"
-                " request.user.age_verified = True",
-            ),
-            (
-                "examples/fastapi_app.py",
-                "if result.external_user_id != current_user_id(request):",
-                'return JSONResponse({"error": "This verification belongs to another user"},'
-                " status_code=403) if result.proves_age(REQUIRED_MIN_AGE):"
-                ' return { "status": "verified"',
-            ),
-            (
-                "examples/flask_app.py",
-                "if result.external_user_id != current_user_id():",
-                'return jsonify({"error": "This verification belongs to another user"}), 403'
-                " if result.proves_age(REQUIRED_MIN_AGE):"
-                ' return jsonify({"status": "verified"',
-            ),
-            (
-                "README.md",
-                "if ( session.external_user_id == str(current_user.id)",
-                "and session.proves_age(REQUIRED_MIN_AGE)"
-                ' and session.website_public_key in (None, OUR_PUBLIC_KEY) ): print(f"Verified!',
-            ),
-        ],
-    )
-    def test_a_callback_example_asks_for_the_person_and_the_age(
-        self, name: str, person: str, answer: str
-    ) -> None:
-        """A token can belong to somebody else, and a pass can be one at a lower age."""
+    def test_the_quick_start_asks_for_the_person_and_the_age(self) -> None:
+        """A token can belong to somebody else, and a pass can be one at a lower age.
+
+        ``test_examples.py`` runs the examples; these few lines of the README cannot run.
+        """
         # Without the comments and the line breaks, so nothing can stand between.
-        code = re.sub(r"(^|\s)#.*", "", (ROOT / name).read_text())
-        assert " ".join(code.split()).count(f"{person} {answer}") == 1
+        code = re.sub(r"(^|\s)#.*", "", (ROOT / "README.md").read_text())
+        want = (
+            "if ( session.external_user_id == str(current_user.id)"
+            " and session.proves_age(REQUIRED_MIN_AGE)"
+            ' and session.website_public_key in (None, OUR_PUBLIC_KEY) ): print(f"Verified!'
+        )
+        assert " ".join(code.split()).count(want) == 1
+
+    def test_the_readme_asks_for_the_person_before_the_review(self) -> None:
+        text = (ROOT / "README.md").read_text()
+        questions = re.findall(r"^(?:if|elif) (session\..*):$", text, re.M)
+        assert questions == [
+            "session.external_user_id != str(current_user.id)",
+            "session.status is SessionStatus.PENDING_TENANT_REVIEW",
+            "session.status is SessionStatus.AWAITING_RETAKE",
+        ]
 
     @pytest.mark.parametrize(
         "name",
