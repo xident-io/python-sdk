@@ -207,7 +207,8 @@ class TestEveryWordOfTheApi:
                 "examples/django_view.py",
                 "if session.external_user_id != str(request.user.pk):",
                 'return JsonResponse({"error": "This verification belongs to another user"},'
-                " status=403) if session.proves_age(REQUIRED_MIN_AGE): request.user.age_verified = True",
+                " status=403) if session.proves_age(REQUIRED_MIN_AGE):"
+                " request.user.age_verified = True",
             ),
             (
                 "examples/fastapi_app.py",
