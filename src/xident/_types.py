@@ -40,6 +40,22 @@ class SessionStatus(str, Enum):
     CANCELED = "canceled"
     CLAIMED = "claimed"
 
+    #: The session ran out of time before it finished. Terminal.
+    EXPIRED = "expired"
+
+    #: A document waits for a person's review. Not terminal: the decision turns
+    #: it into ``SUCCESS`` or ``FAILED``, or into ``AWAITING_RETAKE``. Show the
+    #: visitor "under review", and do not start a new session.
+    PENDING_TENANT_REVIEW = "pending_tenant_review"
+
+    #: The reviewer asked the person to try again. Not terminal: a new session
+    #: (the retake) is created, and this one becomes ``RETAKEN``.
+    AWAITING_RETAKE = "awaiting_retake"
+
+    #: A retake replaced this session. Terminal: read the result of the new
+    #: session instead.
+    RETAKEN = "retaken"
+
     #: .. deprecated::
     #:     The API renamed this verdict from ``"completed"`` to ``"success"``
     #:     in July 2026, because "completed" described a lifecycle and was read
@@ -77,6 +93,8 @@ class SessionStatus(str, Enum):
             SessionStatus.FAILED,
             SessionStatus.CANCELED,
             SessionStatus.CLAIMED,
+            SessionStatus.EXPIRED,
+            SessionStatus.RETAKEN,
         )
 
 

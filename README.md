@@ -161,7 +161,10 @@ ends in `+fail`.
 After verification the widget redirects the browser back to `callback_url` with
 query parameters: `status` (`success` | `failed` | `canceled`, the same three
 words the result endpoint uses), `token` (the **result** token `xtk_...`, which
-is different from the init token `xit_...`), and `user_id`.
+is different from the init token `xit_...`), and `user_id`. When the visitor
+left while a person still checks the document, `status` is `canceled` and there
+is also `xident_review=pending`. Ignore a parameter that you do not know: a later
+release can add one.
 Always re-verify the result server-side with `get_result()` — never trust the
 callback query parameters, and never take the user from the `user_id` in the
 URL: anyone can edit a URL. Grant access only when all of these hold:
@@ -212,7 +215,7 @@ session = client.verification.get_result("xtk_abc123")
 
 session.is_verified()    # True if completed successfully
 session.is_failed()      # True if verification failed
-session.is_pending()     # True if still in progress
+session.is_pending()     # True while there is no outcome yet
 session.is_terminal()    # True if no more changes possible
 
 session.proves_age(21)   # True only if verified, not a test-key result, AND checks.age.gate >= 21
@@ -241,6 +244,34 @@ session.checks.document.country     # ISO 3166-1 alpha-2, or None
 session.checks.face_match.performed  # bool
 session.checks.face_match.passed     # bool
 session.checks.data_match            # DataMatchCheck or None unless you sent expected=
+```
+
+`session.status` is a `SessionStatus` with one of these values:
+
+| Member | Value | `is_pending()` | `is_terminal()` |
+|--------|-------|----------------|-----------------|
+| `PENDING`, `IN_PROGRESS` | `pending`, `in_progress` | True | False |
+| `PENDING_TENANT_REVIEW` | `pending_tenant_review`: a person checks the document | True | False |
+| `AWAITING_RETAKE` | `awaiting_retake`: the reviewer asked the visitor to try again | True | False |
+| `SUCCESS`, `FAILED`, `CANCELED`, `CLAIMED` | `success`, `failed`, `canceled`, `claimed` | False | True |
+| `EXPIRED` | `expired`: the session ran out of time | False | True |
+| `RETAKEN` | `retaken`: a retake replaced this session, read the new one | False | True |
+
+`PENDING_TENANT_REVIEW`, `AWAITING_RETAKE`, `EXPIRED` and `RETAKEN` are new:
+earlier versions of this SDK turned each of these four words into `PENDING`. So
+`is_pending()` is now False for an expired or retaken session, and
+`session.status == SessionStatus.PENDING` no longer matches any of the four. A
+value that this SDK does not know still reads as `PENDING`.
+
+Give a review a page of its own in your callback:
+
+```python
+from xident import SessionStatus
+
+if session.status is SessionStatus.PENDING_TENANT_REVIEW:
+    # "Under review". Do not start a new check: the decision comes to this same
+    # token, and as a webhook.
+    ...
 ```
 
 ### Data Match

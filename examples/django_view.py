@@ -23,7 +23,7 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect
 from django.views.decorators.http import require_GET, require_POST
 
-from xident import Xident, XidentError
+from xident import SessionStatus, Xident, XidentError
 
 # Initialize once -- reuse across requests
 xident_client = Xident(
@@ -74,6 +74,10 @@ def verification_callback(request: HttpRequest) -> HttpResponse:
     except XidentError:
         return JsonResponse({"error": "Verification check failed"}, status=500)
 
+    # A person still checks the document. Do not start a new check: the decision
+    # comes to this same token, and as a webhook.
+    if session.status is SessionStatus.PENDING_TENANT_REVIEW:
+        return JsonResponse({"status": "under_review"}, status=202)
     if session.is_pending():
         return JsonResponse({"status": "in_progress"}, status=202)
 

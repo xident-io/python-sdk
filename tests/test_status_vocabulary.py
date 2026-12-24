@@ -72,6 +72,10 @@ class TestDeprecatedAlias:
             "FAILED",
             "CANCELED",
             "CLAIMED",
+            "EXPIRED",
+            "PENDING_TENANT_REVIEW",
+            "AWAITING_RETAKE",
+            "RETAKEN",
         ]
 
     def test_pre_rename_consumer_comparison_still_matches(self) -> None:
@@ -103,6 +107,60 @@ class TestLegacyNormalisation:
         result = SessionResult.from_dict({"token": "xtk_a", "status": "quarantined"})
         assert result.is_verified() is False
         assert result.is_terminal() is False
+
+
+#: Every word that the API can send, its member, and if the session is over.
+#: The four words of the review came later: until then they all read as
+#: ``pending``, so a site could not tell "a person is checking the document"
+#: from "the visitor is not done yet", and waited for ever on a session that
+#: was over.
+WORDS = [
+    ("pending", "PENDING", False),
+    ("in_progress", "IN_PROGRESS", False),
+    ("pending_tenant_review", "PENDING_TENANT_REVIEW", False),
+    ("awaiting_retake", "AWAITING_RETAKE", False),
+    ("success", "SUCCESS", True),
+    ("failed", "FAILED", True),
+    ("canceled", "CANCELED", True),
+    ("claimed", "CLAIMED", True),
+    ("expired", "EXPIRED", True),
+    ("retaken", "RETAKEN", True),
+]
+
+
+class TestEveryWordOfTheApi:
+    @pytest.mark.parametrize(("word", "member", "over"), WORDS)
+    def test_a_result_keeps_the_word(self, word: str, member: str, over: bool) -> None:
+        result = SessionResult.from_dict({"token": "xtk_a", "status": word})
+
+        assert result.status.value == word
+        assert result.status is SessionStatus[member]
+        assert result.is_pending() is not over
+        assert result.is_terminal() is over
+        # None of the new words is a pass or a refusal.
+        assert result.is_verified() is (word == "success")
+        assert result.is_failed() is (word == "failed")
+
+    def test_the_list_names_every_member(self) -> None:
+        assert {word for word, _, _ in WORDS} == {m.value for m in SessionStatus}
+
+    def test_an_unknown_word_reads_as_pending(self) -> None:
+        result = SessionResult.from_dict({"token": "xtk_a", "status": "a_word_of_next_year"})
+        assert result.status is SessionStatus.PENDING
+        assert result.is_pending() is True
+
+    @pytest.mark.parametrize(
+        "name", ["basic.py", "django_view.py", "fastapi_app.py", "flask_app.py"]
+    )
+    def test_a_callback_example_shows_a_review(self, name: str) -> None:
+        """The result says that a review is open, not the address.
+
+        It must be asked before ``is_pending()``, which is true for a review too.
+        """
+        code = (ROOT / "examples" / name).read_text()
+        review = code.index(".status is SessionStatus.PENDING_TENANT_REVIEW")
+        assert code.index(".get_result(") < review < code.index(".is_pending()")
+        assert re.search(r"^from xident import .*\bSessionStatus\b", code, re.M)
 
 
 class TestReason:

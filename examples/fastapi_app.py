@@ -13,7 +13,7 @@ from fastapi import FastAPI, Header, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.middleware.sessions import SessionMiddleware
 
-from xident import AsyncXident, XidentError
+from xident import AsyncXident, SessionStatus, XidentError
 
 app = FastAPI(title="Xident FastAPI Example")
 # Starlette signs the session cookie with this key, so a visitor cannot forge
@@ -81,6 +81,10 @@ async def verification_callback(request: Request, token: str):
     except XidentError as e:
         return JSONResponse({"error": str(e)}, status_code=500)
 
+    # A person still checks the document. Do not start a new check: the decision
+    # comes to this same token, and as a webhook.
+    if result.status is SessionStatus.PENDING_TENANT_REVIEW:
+        return JSONResponse({"status": "under_review"}, status_code=202)
     if result.is_pending():
         return JSONResponse({"status": "pending"}, status_code=202)
 

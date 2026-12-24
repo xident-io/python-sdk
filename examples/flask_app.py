@@ -11,7 +11,7 @@ import secrets
 
 from flask import Flask, jsonify, redirect, request, session
 
-from xident import Xident, XidentError
+from xident import SessionStatus, Xident, XidentError
 
 app = Flask(__name__)
 # Flask signs its session cookie with this key, so a visitor cannot forge the
@@ -69,6 +69,10 @@ def verification_callback():
     except XidentError as e:
         return jsonify({"error": str(e)}), 500
 
+    # A person still checks the document. Do not start a new check: the decision
+    # comes to this same token, and as a webhook.
+    if result.status is SessionStatus.PENDING_TENANT_REVIEW:
+        return jsonify({"status": "under_review"}), 202
     if result.is_pending():
         return jsonify({"status": "in_progress"}), 202
 

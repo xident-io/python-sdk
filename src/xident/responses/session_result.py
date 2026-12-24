@@ -395,8 +395,18 @@ class SessionResult:
         return self.status == SessionStatus.FAILED
 
     def is_pending(self) -> bool:
-        """Session is still in progress (pending or in_progress)."""
-        return self.status in (SessionStatus.PENDING, SessionStatus.IN_PROGRESS)
+        """There is no outcome yet.
+
+        The visitor is not done (``pending``, ``in_progress``), a person reviews
+        the document (``pending_tenant_review``), or the visitor was asked to
+        try again (``awaiting_retake``).
+        """
+        return self.status in (
+            SessionStatus.PENDING,
+            SessionStatus.IN_PROGRESS,
+            SessionStatus.PENDING_TENANT_REVIEW,
+            SessionStatus.AWAITING_RETAKE,
+        )
 
     def is_terminal(self) -> bool:
         """Session has reached a terminal state (no more changes possible)."""

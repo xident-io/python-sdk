@@ -18,7 +18,7 @@ Usage:
 import os
 import sys
 
-from xident import Xident, XidentError
+from xident import SessionStatus, Xident, XidentError
 
 # Get the secret key from environment
 secret_key = os.environ.get("XIDENT_SECRET_KEY")
@@ -70,7 +70,10 @@ demo_token = "xtk_demo_token"  # Replace with actual token from callback
 try:
     session = client.verification.get_result(demo_token)
 
-    if session.is_pending():
+    if session.status is SessionStatus.PENDING_TENANT_REVIEW:
+        # The decision comes to this same token, and as a webhook.
+        print("A person still checks the document...")
+    elif session.is_pending():
         print("Verification still in progress...")
     elif session.external_user_id != USER_ID:
         # A real success for somebody else: a token copied from another
