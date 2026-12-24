@@ -200,26 +200,28 @@ class TestEveryWordOfTheApi:
             (
                 "examples/basic.py",
                 "elif session.external_user_id != USER_ID:",
-                'print("This result belongs to another user") elif session.proves_age(REQUIRED_MIN_AGE,'
-                " allow_test=ALLOW_TEST_RESULTS):",
+                'print("This result belongs to another user")'
+                " elif session.proves_age(REQUIRED_MIN_AGE, allow_test=ALLOW_TEST_RESULTS):",
             ),
             (
                 "examples/django_view.py",
                 "if session.external_user_id != str(request.user.pk):",
-                'return JsonResponse({"error": "This verification belongs to another user"}, status=403)'
-                " if session.proves_age(REQUIRED_MIN_AGE): request.user.age_verified = True",
+                'return JsonResponse({"error": "This verification belongs to another user"},'
+                " status=403) if session.proves_age(REQUIRED_MIN_AGE): request.user.age_verified = True",
             ),
             (
                 "examples/fastapi_app.py",
                 "if result.external_user_id != current_user_id(request):",
                 'return JSONResponse({"error": "This verification belongs to another user"},'
-                ' status_code=403) if result.proves_age(REQUIRED_MIN_AGE): return { "status": "verified"',
+                " status_code=403) if result.proves_age(REQUIRED_MIN_AGE):"
+                ' return { "status": "verified"',
             ),
             (
                 "examples/flask_app.py",
                 "if result.external_user_id != current_user_id():",
                 'return jsonify({"error": "This verification belongs to another user"}), 403'
-                ' if result.proves_age(REQUIRED_MIN_AGE): return jsonify({"status": "verified"',
+                " if result.proves_age(REQUIRED_MIN_AGE):"
+                ' return jsonify({"status": "verified"',
             ),
             (
                 "README.md",
