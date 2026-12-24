@@ -369,7 +369,11 @@ whom a reviewer passed never gets in.
   `event["data"]["status"]`: `failed` is a refusal, `awaiting_retake` is not. If
   the person has left the page, start a new verification.
 - Find the person with `external_user_id`, or the session with `token`.
-- When nobody decides in time, `session.expired` comes instead.
+- `session.expired` comes when nobody decides in time, and also when the new
+  photos never came.
+- A person can have more than one session. Keep the token of the newest one, and
+  ignore events of the older ones. Otherwise a late `session.expired` of the old
+  session can take away the access that the new one gave.
 
 ## Face 2FA
 

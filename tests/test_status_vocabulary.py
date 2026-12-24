@@ -195,6 +195,49 @@ class TestEveryWordOfTheApi:
         assert re.search(r"^from xident import .*\bSessionStatus\b", code, re.M)
 
     @pytest.mark.parametrize(
+        ("name", "person", "answer"),
+        [
+            (
+                "examples/basic.py",
+                "elif session.external_user_id != USER_ID:",
+                'print("This result belongs to another user") elif session.proves_age(REQUIRED_MIN_AGE,'
+                " allow_test=ALLOW_TEST_RESULTS):",
+            ),
+            (
+                "examples/django_view.py",
+                "if session.external_user_id != str(request.user.pk):",
+                'return JsonResponse({"error": "This verification belongs to another user"}, status=403)'
+                " if session.proves_age(REQUIRED_MIN_AGE): request.user.age_verified = True",
+            ),
+            (
+                "examples/fastapi_app.py",
+                "if result.external_user_id != current_user_id(request):",
+                'return JSONResponse({"error": "This verification belongs to another user"},'
+                ' status_code=403) if result.proves_age(REQUIRED_MIN_AGE): return { "status": "verified"',
+            ),
+            (
+                "examples/flask_app.py",
+                "if result.external_user_id != current_user_id():",
+                'return jsonify({"error": "This verification belongs to another user"}), 403'
+                ' if result.proves_age(REQUIRED_MIN_AGE): return jsonify({"status": "verified"',
+            ),
+            (
+                "README.md",
+                "if ( session.external_user_id == str(current_user.id)",
+                "and session.proves_age(REQUIRED_MIN_AGE)"
+                ' and session.website_public_key in (None, OUR_PUBLIC_KEY) ): print(f"Verified!',
+            ),
+        ],
+    )
+    def test_a_callback_example_asks_for_the_person_and_the_age(
+        self, name: str, person: str, answer: str
+    ) -> None:
+        """A token can belong to somebody else, and a pass can be one at a lower age."""
+        # Without the comments and the line breaks, so nothing can stand between.
+        code = re.sub(r"(^|\s)#.*", "", (ROOT / name).read_text())
+        assert " ".join(code.split()).count(f"{person} {answer}") == 1
+
+    @pytest.mark.parametrize(
         "name",
         [
             "README.md",
@@ -219,10 +262,36 @@ class TestEveryWordOfTheApi:
 
         branch = code[passed.end() : code.index('"session.failed"', passed.end())]
         assert "result = SessionResult.from_dict(event[\"data\"])" in branch
-        assert "result.proves_age(REQUIRED_MIN_AGE)" in branch
-        assert "result.external_user_id" in branch
+        # The whole condition and the only one: with "or" a pass that proves no age
+        # would open the door.
+        conditions = re.findall(r"^ *if (\(\n[\s\S]*?\n *\)|.*):$", branch, re.M)
+        if name == "README.md":
+            want = (
+                "( result.external_user_id == str(your_user_id)"
+                " and result.proves_age(REQUIRED_MIN_AGE)"
+                " and result.website_public_key in (None, OUR_PUBLIC_KEY) )"
+            )
+        else:
+            want = "result.external_user_id and result.proves_age(REQUIRED_MIN_AGE)"
+        assert [" ".join(c.split()) for c in conditions] == [want]
         # The event comes for a refusal and for new photos. Only the status tells.
-        assert '== "awaiting_retake"' in code[refused.end() : refused.end() + 200]
+        assert re.match(
+            r'.*== "awaiting_retake":\n.*new photos needed.*\n\s*else:\n.*refused by the reviewer',
+            code[refused.end() :],
+        )
+
+    def test_the_readme_says_which_events_to_ignore(self) -> None:
+        """The old session of a person who starts again still sends ``session.expired``."""
+        text = " ".join((ROOT / "README.md").read_text().split())
+        assert (
+            "- `session.expired` comes when nobody decides in time,"
+            " and also when the new photos never came." in text
+        )
+        assert (
+            "Keep the token of the newest one, and ignore events of the older ones."
+            " Otherwise a late `session.expired` of the old session can take away"
+            " the access that the new one gave." in text
+        )
 
 
 class TestReason:
