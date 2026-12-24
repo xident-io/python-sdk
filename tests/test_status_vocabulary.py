@@ -272,7 +272,7 @@ class TestEveryWordOfTheApi:
         assert code.count("csrf_exempt") == 2, "only the webhook goes without the token"
         assert re.search(r"getattr\([^()]*os\.environ", code) is None
 
-    def test_the_readme_says_which_events_to_ignore(self) -> None:
+    def test_the_readme_says_which_session_counts(self) -> None:
         """The old session of a person who starts again still sends ``session.expired``."""
         text = " ".join((ROOT / "README.md").read_text().split())
         assert (
@@ -280,9 +280,9 @@ class TestEveryWordOfTheApi:
             " and also when the new photos never came." in text
         )
         assert (
-            "Keep the token of the newest one, and ignore events of the older ones."
-            " Otherwise a late `session.expired` of the old session can take away"
-            " the access that the new one gave." in text
+            "A yes for any of them counts, also for an older one. An expired or"
+            " canceled session never takes access away, and a fail does so only when"
+            " it is about the newest session and came after the yes." in text
         )
 
 
