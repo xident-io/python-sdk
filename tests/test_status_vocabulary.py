@@ -109,7 +109,8 @@ class TestLegacyNormalisation:
         assert result.is_terminal() is False
 
 
-#: Every word that the API can send, its member, and if the session is over.
+#: Every word that this package knows, its member, and if the session is over.
+#: The API sends all of them but ``claimed``, which it reports as ``success``.
 #: The four words of the review came later: until then they all read as
 #: ``pending``, so a site could not tell "a person is checking the document"
 #: from "the visitor is not done yet", and waited for ever on a session that
@@ -150,17 +151,78 @@ class TestEveryWordOfTheApi:
         assert result.is_pending() is True
 
     @pytest.mark.parametrize(
-        "name", ["basic.py", "django_view.py", "fastapi_app.py", "flask_app.py"]
+        ("name", "review", "again"),
+        [
+            (
+                "basic.py",
+                'print("A person still checks the document...")',
+                'print("The reviewer asked for new photos, please start again")',
+            ),
+            (
+                "django_view.py",
+                'return JsonResponse({"status": "under_review"}, status=202)',
+                'return JsonResponse({"status": "verify_again"}, status=202)',
+            ),
+            (
+                "fastapi_app.py",
+                'return JSONResponse({"status": "under_review"}, status_code=202)',
+                'return JSONResponse({"status": "verify_again"}, status_code=202)',
+            ),
+            (
+                "flask_app.py",
+                'return jsonify({"status": "under_review"}), 202',
+                'return jsonify({"status": "verify_again"}), 202',
+            ),
+        ],
     )
-    def test_a_callback_example_shows_a_review(self, name: str) -> None:
-        """The result says that a review is open, not the address.
+    def test_a_callback_example_answers_a_review_and_new_photos(
+        self, name: str, review: str, again: str
+    ) -> None:
+        """The result says it, not the address: anyone can edit an address.
 
-        It must be asked before ``is_pending()``, which is true for a review too.
+        A review is no pass, and new photos are no refusal. Both must be asked
+        before ``is_pending()``, which is true for the two words too.
         """
         code = (ROOT / "examples" / name).read_text()
-        review = code.index(".status is SessionStatus.PENDING_TENANT_REVIEW")
-        assert code.index(".get_result(") < review < code.index(".is_pending()")
+        # The comments go, so that an answer stands right behind its question.
+        code = re.sub(r"^\s*#.*\n", "", code, flags=re.M)
+        for member, answer in (("PENDING_TENANT_REVIEW", review), ("AWAITING_RETAKE", again)):
+            asked = re.search(
+                rf"if \w+\.status is SessionStatus\.{member}:\n\s+{re.escape(answer)}\n", code
+            )
+            assert asked, f"{member} is answered with {answer}"
+            assert code.index(".get_result(") < asked.start() < code.index(".is_pending()")
         assert re.search(r"^from xident import .*\bSessionStatus\b", code, re.M)
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "README.md",
+            "examples/django_view.py",
+            "examples/fastapi_app.py",
+            "examples/flask_app.py",
+        ],
+    )
+    def test_a_webhook_example_knows_a_decision(self, name: str) -> None:
+        """A decision sends ``review.approved`` or ``review.rejected`` only.
+
+        A site that knows only ``session.success`` never lets the person in whom
+        a reviewer passed.
+        """
+        code = (ROOT / name).read_text()
+        code = code[code.index("construct_event(") :]
+        # The two events stand on one line, so they share one branch.
+        passed = re.search(r'^.*"session\.success".*"review\.approved".*:\n', code, re.M)
+        assert passed, "both events share one branch"
+        refused = re.search(r'^.*"review\.rejected".*:\n', code, re.M)
+        assert refused, "review.rejected has a branch"
+
+        branch = code[passed.end() : code.index('"session.failed"', passed.end())]
+        assert "result = SessionResult.from_dict(event[\"data\"])" in branch
+        assert "result.proves_age(REQUIRED_MIN_AGE)" in branch
+        assert "result.external_user_id" in branch
+        # The event comes for a refusal and for new photos. Only the status tells.
+        assert '== "awaiting_retake"' in code[refused.end() : refused.end() + 200]
 
 
 class TestReason:

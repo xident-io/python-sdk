@@ -71,8 +71,11 @@ try:
     session = client.verification.get_result(demo_token)
 
     if session.status is SessionStatus.PENDING_TENANT_REVIEW:
-        # The decision comes to this same token, and as a webhook.
+        # The decision comes as the webhook review.approved or review.rejected.
         print("A person still checks the document...")
+    elif session.status is SessionStatus.AWAITING_RETAKE:
+        # That is not a refusal: let the person start a new verification.
+        print("The reviewer asked for new photos, please start again")
     elif session.is_pending():
         print("Verification still in progress...")
     elif session.external_user_id != USER_ID:

@@ -159,8 +159,8 @@ To make a test session fail on purpose, use a test key and a `user_id` that
 ends in `+fail`.
 
 After verification the widget redirects the browser back to `callback_url` with
-query parameters: `status` (`success` | `failed` | `canceled`, the same three
-words the result endpoint uses), `token` (the **result** token `xtk_...`, which
+query parameters: `status` (`success` | `failed` | `canceled`; the result has
+more words, see below), `token` (the **result** token `xtk_...`, which
 is different from the init token `xit_...`), and `user_id`. When the visitor
 left while a person still checks the document, `status` is `canceled` and there
 is also `xident_review=pending`. Ignore a parameter that you do not know: a later
@@ -216,7 +216,7 @@ session = client.verification.get_result("xtk_abc123")
 session.is_verified()    # True if completed successfully
 session.is_failed()      # True if verification failed
 session.is_pending()     # True while there is no outcome yet
-session.is_terminal()    # True if no more changes possible
+session.is_terminal()    # True when the session has ended (see the table of statuses)
 
 session.proves_age(21)   # True only if verified, not a test-key result, AND checks.age.gate >= 21
 session.test             # True for a test-key result: it grants nothing
@@ -252,25 +252,41 @@ session.checks.data_match            # DataMatchCheck or None unless you sent ex
 |--------|-------|----------------|-----------------|
 | `PENDING`, `IN_PROGRESS` | `pending`, `in_progress` | True | False |
 | `PENDING_TENANT_REVIEW` | `pending_tenant_review`: a person checks the document | True | False |
-| `AWAITING_RETAKE` | `awaiting_retake`: the reviewer asked the visitor to try again | True | False |
-| `SUCCESS`, `FAILED`, `CANCELED`, `CLAIMED` | `success`, `failed`, `canceled`, `claimed` | False | True |
-| `EXPIRED` | `expired`: the session ran out of time | False | True |
-| `RETAKEN` | `retaken`: a retake replaced this session, read the new one | False | True |
+| `AWAITING_RETAKE` | `awaiting_retake`: the reviewer asked for new photos. Not a refusal: if the person has left the page, start a new verification | True | False |
+| `SUCCESS`, `FAILED`, `CANCELED` | `success`, `failed`, `canceled` | False | True |
+| `CLAIMED` | `claimed`: the API never sends it, it reports `success` | False | True |
+| `EXPIRED` | `expired`: the time ran out | False | True |
+| `RETAKEN` | `retaken`: the person tried again, and a new session replaced this one. Not a refusal: the new token comes with the next callback or webhook, matched by `external_user_id` | False | True |
 
-`PENDING_TENANT_REVIEW`, `AWAITING_RETAKE`, `EXPIRED` and `RETAKEN` are new:
-earlier versions of this SDK turned each of these four words into `PENDING`. So
-`is_pending()` is now False for an expired or retaken session, and
-`session.status == SessionStatus.PENDING` no longer matches any of the four. A
-value that this SDK does not know still reads as `PENDING`.
+`PENDING_TENANT_REVIEW`, `AWAITING_RETAKE`, `EXPIRED` and `RETAKEN` are new in
+3.5.0. Up to 3.4.0 this SDK turned each of these four words into `PENDING`. What
+changes for your code:
 
-Give a review a page of its own in your callback:
+- `is_pending()` is now False for an expired or retaken session.
+- `session.status == SessionStatus.PENDING` no longer matches any of the four.
+- A dict with a text for each status, read as `LABELS[session.status]`, raises
+  `KeyError` for the four until you add them. `LABELS.get(session.status, "...")`
+  is safe.
+
+`is_terminal()` says that this session has ended. A `failed` one can still
+change, for example to `retaken` when the person tries again on the page.
+
+A value that this SDK does not know still reads as `PENDING`. (The Go package
+differs: it passes such a word on, and there both helpers are false.)
+
+Give a review, and a reviewer's wish for new photos, an answer of its own in your
+callback:
 
 ```python
 from xident import SessionStatus
 
 if session.status is SessionStatus.PENDING_TENANT_REVIEW:
-    # "Under review". Do not start a new check: the decision comes to this same
-    # token, and as a webhook.
+    # "Under review". Do not start a new verification: the decision comes as the
+    # webhook review.approved or review.rejected.
+    ...
+elif session.status is SessionStatus.AWAITING_RETAKE:
+    # New photos needed. That is not a refusal: let the person start a new
+    # verification.
     ...
 ```
 
@@ -320,19 +336,40 @@ event = client.webhooks.construct_event(
 print(event["type"])  # "session.success"
 print(event["data"])  # the same result get_result() returns, as a dict
 
-# Apply the callback's rules to it before you grant anything:
 from xident import SessionResult
-result = SessionResult.from_dict(event["data"])
-if (
-    result.external_user_id == str(your_user_id)
-    and result.proves_age(REQUIRED_MIN_AGE)
-    and result.website_public_key in (None, OUR_PUBLIC_KEY)
-):
+
+if event["type"] in ("session.success", "review.approved"):
+    # Apply the callback's rules before you grant anything:
+    result = SessionResult.from_dict(event["data"])
+    if (
+        result.external_user_id == str(your_user_id)
+        and result.proves_age(REQUIRED_MIN_AGE)
+        and result.website_public_key in (None, OUR_PUBLIC_KEY)
+    ):
+        ...
+elif event["type"] == "session.failed":
     ...
+elif event["type"] == "review.rejected":
+    if event["data"]["status"] == "awaiting_retake":
+        ...  # new photos needed, not a refusal: let the person verify again
+    else:
+        ...  # refused by the reviewer: handle it like session.failed
 
 # Or verify signature only
 client.webhooks.verify_signature(payload, signature, secret)
 ```
+
+**A reviewer's decision sends `review.approved` or `review.rejected`, and never
+also `session.success` or `session.failed`.** Subscribe to both, or a person
+whom a reviewer passed never gets in.
+
+- `review.approved`: the data is the same result as for `session.success`. Do
+  the same checks on it.
+- `review.rejected` comes for a refusal and for new photos. Read
+  `event["data"]["status"]`: `failed` is a refusal, `awaiting_retake` is not. If
+  the person has left the page, start a new verification.
+- Find the person with `external_user_id`, or the session with `token`.
+- When nobody decides in time, `session.expired` comes instead.
 
 ## Face 2FA
 

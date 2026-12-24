@@ -11,7 +11,7 @@ import secrets
 
 from flask import Flask, jsonify, redirect, request, session
 
-from xident import SessionStatus, Xident, XidentError
+from xident import SessionResult, SessionStatus, Xident, XidentError
 
 app = Flask(__name__)
 # Flask signs its session cookie with this key, so a visitor cannot forge the
@@ -69,10 +69,14 @@ def verification_callback():
     except XidentError as e:
         return jsonify({"error": str(e)}), 500
 
-    # A person still checks the document. Do not start a new check: the decision
-    # comes to this same token, and as a webhook.
+    # A person still checks the document. Do not start a new verification: the
+    # decision comes as the webhook review.approved or review.rejected.
     if result.status is SessionStatus.PENDING_TENANT_REVIEW:
         return jsonify({"status": "under_review"}), 202
+    # The reviewer asked for new photos. That is not a refusal: let the person
+    # start a new verification.
+    if result.status is SessionStatus.AWAITING_RETAKE:
+        return jsonify({"status": "verify_again"}), 202
     if result.is_pending():
         return jsonify({"status": "in_progress"}), 202
 
@@ -99,7 +103,23 @@ def webhook():
     try:
         event = xident_client.webhooks.construct_event(payload, signature, webhook_secret)
         print(f"Webhook event: {event['type']}")
-        # Handle event...
+        # "session.completed" is the pre-July-2026 name; an endpoint
+        # registered before then still receives it.
+        # A reviewer's decision sends only review.approved or review.rejected,
+        # never also session.success or session.failed.
+        if event["type"] in ("session.success", "session.completed", "review.approved"):
+            # A signed webhook can be trusted, but a success is not enough:
+            # do the callback's checks. data is the same result as get_result().
+            result = SessionResult.from_dict(event["data"])
+            if result.external_user_id and result.proves_age(REQUIRED_MIN_AGE):
+                pass  # mark result.external_user_id as age-verified
+        elif event["type"] == "session.failed":
+            pass  # handle a failed verification
+        elif event["type"] == "review.rejected":
+            if event["data"].get("status") == "awaiting_retake":
+                pass  # new photos needed, not a refusal: let the person verify again
+            else:
+                pass  # refused by the reviewer: handle it like session.failed
         return jsonify({"status": "ok"})
     except ValueError as e:
         return jsonify({"error": str(e)}), 400

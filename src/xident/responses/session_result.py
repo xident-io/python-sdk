@@ -409,7 +409,11 @@ class SessionResult:
         )
 
     def is_terminal(self) -> bool:
-        """Session has reached a terminal state (no more changes possible)."""
+        """The session has ended.
+
+        A ``failed`` one can still change, for example to ``retaken`` when the
+        person tries again on the page.
+        """
         return self.status.is_terminal
 
     def age_bracket(self, *, allow_test: bool = False) -> int | None:

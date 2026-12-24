@@ -13,7 +13,7 @@ from fastapi import FastAPI, Header, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.middleware.sessions import SessionMiddleware
 
-from xident import AsyncXident, SessionStatus, XidentError
+from xident import AsyncXident, SessionResult, SessionStatus, XidentError
 
 app = FastAPI(title="Xident FastAPI Example")
 # Starlette signs the session cookie with this key, so a visitor cannot forge
@@ -81,10 +81,14 @@ async def verification_callback(request: Request, token: str):
     except XidentError as e:
         return JSONResponse({"error": str(e)}, status_code=500)
 
-    # A person still checks the document. Do not start a new check: the decision
-    # comes to this same token, and as a webhook.
+    # A person still checks the document. Do not start a new verification: the
+    # decision comes as the webhook review.approved or review.rejected.
     if result.status is SessionStatus.PENDING_TENANT_REVIEW:
         return JSONResponse({"status": "under_review"}, status_code=202)
+    # The reviewer asked for new photos. That is not a refusal: let the person
+    # start a new verification.
+    if result.status is SessionStatus.AWAITING_RETAKE:
+        return JSONResponse({"status": "verify_again"}, status_code=202)
     if result.is_pending():
         return JSONResponse({"status": "pending"}, status_code=202)
 
@@ -123,15 +127,22 @@ async def webhook(
         match event["type"]:
             # "session.completed" is the pre-July-2026 name; an endpoint
             # registered before then still receives it.
-            case "session.success" | "session.completed":
-                # event["data"] is the same result get_result() returns.
-                # Apply the callback's rules: match data["external_user_id"]
-                # to your user, and use SessionResult.from_dict(
-                # event["data"]).proves_age(REQUIRED_MIN_AGE) for the age.
-                pass
+            # A reviewer's decision sends only review.approved or
+            # review.rejected, never also session.success or session.failed.
+            case "session.success" | "session.completed" | "review.approved":
+                # A signed webhook can be trusted, but a success is not enough:
+                # do the callback's checks. data is the same result as get_result().
+                result = SessionResult.from_dict(event["data"])
+                if result.external_user_id and result.proves_age(REQUIRED_MIN_AGE):
+                    pass  # mark result.external_user_id as age-verified
             case "session.failed":
                 # Handle failed verification
                 pass
+            case "review.rejected":
+                if event["data"].get("status") == "awaiting_retake":
+                    pass  # new photos needed, not a refusal: let the person verify again
+                else:
+                    pass  # refused by the reviewer: handle it like session.failed
 
         return {"status": "ok"}
     except ValueError as e:
