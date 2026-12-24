@@ -21,13 +21,14 @@ from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 from xident import SessionResult, SessionStatus, Xident, XidentError
 
 # Initialize once -- reuse across requests
 xident_client = Xident(
-    api_key=getattr(settings, "XIDENT_SECRET_KEY", os.environ["XIDENT_SECRET_KEY"])
+    api_key=getattr(settings, "XIDENT_SECRET_KEY", None) or os.environ["XIDENT_SECRET_KEY"]
 )
 
 # The age YOUR site requires, decided here on the server and never taken from
@@ -101,16 +102,10 @@ def verification_callback(request: HttpRequest) -> HttpResponse:
     return redirect("/verify/failed/")
 
 
+@csrf_exempt  # Xident has no CSRF token to send: construct_event() checks its signature instead
 @require_POST
 def webhook(request: HttpRequest) -> HttpResponse:
-    """Handle Xident webhook events.
-
-    NOTE: Webhooks are authenticated via HMAC signature, not CSRF tokens.
-    In production, configure your web server or middleware to skip CSRF
-    for this endpoint, or use Django REST Framework with authentication classes.
-    The HMAC signature verification in construct_event() provides the
-    authentication guarantee.
-    """
+    """Handle Xident webhook events."""
     payload = request.body.decode("utf-8")
     signature = request.META.get("HTTP_X_XIDENT_SIGNATURE", "")
     webhook_secret = getattr(settings, "XIDENT_WEBHOOK_SECRET", "")

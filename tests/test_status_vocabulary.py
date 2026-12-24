@@ -283,6 +283,18 @@ class TestEveryWordOfTheApi:
             code[refused.end() :],
         )
 
+    def test_the_django_example_takes_a_webhook(self) -> None:
+        """Django refuses a POST without its own token, so every webhook got a 403.
+
+        And ``getattr(settings, name, os.environ[name])`` reads the environment in
+        any case, so a key that stands only in settings.py was a ``KeyError``.
+        """
+        code = (ROOT / "examples" / "django_view.py").read_text()
+        assert "\nfrom django.views.decorators.csrf import csrf_exempt\n" in code
+        assert re.search(r"^@csrf_exempt\b.*\n@require_POST\ndef webhook\(", code, re.M)
+        assert code.count("csrf_exempt") == 2, "only the webhook goes without the token"
+        assert re.search(r"getattr\([^()]*os\.environ", code) is None
+
     def test_the_readme_says_which_events_to_ignore(self) -> None:
         """The old session of a person who starts again still sends ``session.expired``."""
         text = " ".join((ROOT / "README.md").read_text().split())
