@@ -36,6 +36,19 @@ class Answer:
         self.body, self.status = body, max(status, status_code)
 
 
+class Account:
+    """The signed-in person of the Django example. ``changes`` holds what it sets and saves."""
+
+    def __init__(self, pk: str, changes: list[str]) -> None:
+        self.__dict__.update(pk=pk, changes=changes)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        self.changes.append(f"{name} = {value}")
+
+    def save(self) -> None:
+        self.changes.append("save()")
+
+
 def _module(name: str, **values: Any) -> ModuleType:
     module = ModuleType(name)
     module.__dict__.update(values)
@@ -100,7 +113,12 @@ def answer_of(value: Any) -> Answer:
 
 
 @pytest.fixture
-def site(monkeypatch: pytest.MonkeyPatch) -> Any:
+def changes() -> list[str]:
+    return []
+
+
+@pytest.fixture
+def site(monkeypatch: pytest.MonkeyPatch, changes: list[str]) -> Any:
     monkeypatch.setattr(time, "sleep", lambda _: None)
 
     async def at_once(_: float) -> None:
@@ -117,7 +135,7 @@ def site(monkeypatch: pytest.MonkeyPatch) -> Any:
         else:
             monkeypatch.setenv("XIDENT_WEBHOOK_SECRET", secret)
 
-        account = SimpleNamespace(pk=user, save=lambda: None) if user else None
+        account = Account(user, changes) if user else None
 
         async def body() -> bytes:
             return payload
@@ -141,10 +159,13 @@ def site(monkeypatch: pytest.MonkeyPatch) -> Any:
         yield run
 
 
-def result(status: str, gate: int | None = None, user: str | None = ME) -> dict[str, Any]:
+def result(
+    status: str, gate: int | None = None, user: str | None = ME, test: bool = False
+) -> dict[str, Any]:
     passed = status == "success"
     return {
         "token": "xtk_a", "status": status, "verified": passed, "external_user_id": user,
+        "test": test,
         "checks": {"age": {"performed": True, "passed": passed, "gate": gate}},
     }
 
@@ -163,6 +184,7 @@ class TestCallback:
             (result("success", 18), 200, "verified"),
             (result("success", 15), 403, "failed"),
             (result("success"), 403, "failed"),
+            (result("success", 18, test=True), 403, "failed"),
             (result("failed"), 403, "failed"),
             (result("pending_tenant_review"), 202, "under_review"),
             (result("awaiting_retake"), 202, "verify_again"),
@@ -170,7 +192,7 @@ class TestCallback:
         ],
     )
     def test_each_result_of_the_signed_in_person_has_its_own_answer(
-        self, site: Any, name: str, data: dict[str, Any], status: int, said: str
+        self, site: Any, changes: list[str], name: str, data: dict[str, Any], status: int, said: str
     ) -> None:
         api(data)
         answer = site(name, "verification_callback")
@@ -179,28 +201,33 @@ class TestCallback:
             assert (answer.status, answer.body) == (302, page)
         else:
             assert (answer.status, answer.body["status"]) == (status, said)
+        # Only the Django example keeps the answer, and only a pass is one to keep.
+        kept = ["age_verified = True", "age_bracket = 18", "save()"]
+        assert changes == (kept if name == "django_view" and said == "verified" else [])
 
     @pytest.mark.parametrize("owner", ["8", None])
     @pytest.mark.parametrize(
         "status", ["success", "pending_tenant_review", "awaiting_retake", "in_progress", "failed"]
     )
     def test_a_result_of_somebody_else_says_nothing_about_it(
-        self, site: Any, name: str, owner: str | None, status: str
+        self, site: Any, changes: list[str], name: str, owner: str | None, status: str
     ) -> None:
         """The owner is asked before anything else: a review is not for a stranger."""
         api(result(status, 18, owner))
         answer = site(name, "verification_callback")
         error = "This verification belongs to another user"
         assert (answer.status, answer.body) == (403, {"error": error})
+        assert changes == []
 
     @pytest.mark.parametrize("status", [401, 402, 404, 500])
     def test_a_result_that_cannot_be_read_is_no_verdict(
-        self, site: Any, name: str, status: int
+        self, site: Any, changes: list[str], name: str, status: int
     ) -> None:
         """Nobody knows how it ended: not "failed", and "under review" would be a guess."""
         api(status=status)
         answer = site(name, "verification_callback")
         assert (answer.status, answer.body) == (503, {"error": TRY_AGAIN})
+        assert changes == []
 
     def test_without_a_signed_in_person_nothing_is_granted(self, site: Any, name: str) -> None:
         api(result("success", 18, None))
