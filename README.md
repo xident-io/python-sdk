@@ -239,7 +239,7 @@ session.checks.liveness.performed   # bool
 session.checks.liveness.passed      # bool
 session.checks.age.performed        # bool
 session.checks.age.passed           # bool
-session.checks.age.gate             # 12 / 15 / 18 / 21 / 25, or None (None for id_verification)
+session.checks.age.gate             # the session's minimum age, exact (for example 19), or None (None for id_verification)
 session.checks.document.performed   # bool
 session.checks.document.passed      # bool
 session.checks.document.document_type  # "passport", "drivers_license", or None

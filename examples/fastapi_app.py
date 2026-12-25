@@ -79,12 +79,16 @@ async def start_verification(request: Request):
 
 
 @app.get("/verify/callback")
-async def verification_callback(request: Request, token: str):
+async def verification_callback(request: Request, token: str | None = None):
     """Handle callback -- verify result server-side.
 
     Decide only from the result the secret key reads, never from the
     ``status`` or ``user_id`` in the URL: anyone can edit a URL.
     """
+    # A person who leaves before the check starts comes back without a token.
+    if not token:
+        return JSONResponse({"error": "Missing token"}, status_code=400)
+
     try:
         result = await xident_client.verification.get_result(token)
     except XidentError:
