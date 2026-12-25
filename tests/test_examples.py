@@ -129,7 +129,7 @@ def site(monkeypatch: pytest.MonkeyPatch, changes: list[str]) -> Any:
         monkeypatch.setenv(name, "sk_test_x")
 
     def run(name: str, view: str, user: str | None = ME, secret: str | None = SECRET,
-            payload: bytes = b"", signature: str = "") -> Answer:
+            payload: bytes = b"", signature: str = "", query: dict[str, str] = QUERY) -> Answer:
         if secret is None:
             monkeypatch.delenv("XIDENT_WEBHOOK_SECRET", raising=False)
         else:
@@ -143,7 +143,7 @@ def site(monkeypatch: pytest.MonkeyPatch, changes: list[str]) -> Any:
         request = SimpleNamespace(
             user=user if name != "django_view" else account,
             session={"user_id": user} if user else {},
-            args=QUERY, GET=QUERY, headers={"X-Xident-Signature": signature},
+            args=query, GET=query, headers={"X-Xident-Signature": signature},
             META={"HTTP_X_XIDENT_SIGNATURE": signature}, get_data=lambda as_text: payload.decode(),
             settings={} if secret is None else {"XIDENT_WEBHOOK_SECRET": secret},
             body=body if name == "fastapi_app" else payload,
@@ -153,7 +153,14 @@ def site(monkeypatch: pytest.MonkeyPatch, changes: list[str]) -> Any:
             return answer_of(function())
         if name == "django_view":
             return answer_of(function(request))
-        return answer_of(function(request, QUERY["token"] if view != "webhook" else signature))
+        if view == "webhook":
+            return answer_of(function(request, signature))
+        if "token" in query:
+            return answer_of(function(request, query["token"]))
+        # FastAPI answers 422 itself when the address lacks a parameter without a default.
+        if inspect.signature(function).parameters["token"].default is inspect.Parameter.empty:
+            return Answer({"detail": "Field required"}, 422)
+        return answer_of(function(request))
 
     with xident_api:
         yield run
@@ -234,6 +241,13 @@ class TestCallback:
         answer = site(name, "verification_callback", user=None)
         assert answer.status == (302 if name == "django_view" else 403)
         assert answer.body == "the login" or "error" in answer.body
+
+
+@pytest.mark.parametrize("name", FRAMEWORKS)
+def test_a_callback_without_a_token_is_answered_in_words(site: Any, name: str) -> None:
+    """A person who leaves before the check starts comes back without one."""
+    answer = site(name, "verification_callback", query={"status": "canceled"})
+    assert (answer.status, answer.body) == (400, {"error": "Missing token"})
 
 
 @pytest.mark.parametrize("name", FRAMEWORKS)
