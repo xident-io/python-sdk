@@ -316,7 +316,9 @@ class SessionResult:
             (document path: OCR and/or document-to-selfie face match),
             ``"age_check"`` (browser-only: liveness and/or age bracket, no
             document), ``"xident_id"`` (returning user reused a bracket on
-            their Xident account) or ``"eu_wallet"``. Treat the set as open.
+            their Xident account) or ``"eu_wallet"``. Read it only for a
+            verified result: a session that ended before its first check
+            says ``"xident_id"`` too. Treat the set as open.
             NOT the ``verification_mode`` *request* parameter
             (``auto``/``document``/``facial``), which selects methods up
             front. See :meth:`method`.
@@ -501,7 +503,7 @@ class SessionResult:
         )
 
     def method(self) -> str | None:
-        """How the session was verified (e.g. "full", "document", "facial")."""
+        """How the session was verified: "full", "age_check", "xident_id" or "eu_wallet"."""
         return self.verification_type
 
     @classmethod

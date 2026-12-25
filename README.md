@@ -239,7 +239,7 @@ session.checks.liveness.performed   # bool
 session.checks.liveness.passed      # bool
 session.checks.age.performed        # bool
 session.checks.age.passed           # bool
-session.checks.age.gate             # 12 / 15 / 18 / 21 / 25, or None (None for id_verification)
+session.checks.age.gate             # the session's minimum age, exact (for example 19), or None (None for id_verification)
 session.checks.document.performed   # bool
 session.checks.document.passed      # bool
 session.checks.document.document_type  # "passport", "drivers_license", or None
@@ -522,11 +522,13 @@ typed, always-present `checks`.
   `session.face_match_result` (untyped dicts) -> `session.checks.liveness`,
   `session.checks.age`, `session.checks.document`, `session.checks.face_match`
   (typed, always present, `performed`/`passed` on every one).
-- `session.age_bracket()` now reads `checks.age.gate` -- and only when
-  `checks.age.passed` is True. Previously it read `age_result["verified_bracket"]`
+- `session.age_bracket()` now reads `checks.age.gate`, by the same rule as
+  `proves_age()`: the session is verified and is no test-key result. It does
+  not read `checks.age.passed`, which is False when a person reuses the age of
+  their Xident ID. Previously it read `age_result["verified_bracket"]`
   or `age_result["estimated_age"]`.
-- `session.method()` now returns `verification_mode` directly (`"full"`, `"age_check"`, `"xident_id"`, `"eu_wallet"`,
-  `"document"`, `"facial"`) instead of the old `age_result["method"]` values
+- `session.method()` now returns `verification_type` directly (`"full"`,
+  `"age_check"`, `"xident_id"`, `"eu_wallet"`) instead of the old `age_result["method"]` values
   (`"ml_fast"`, `"ocr"`, `"self_declaration"`).
 - `session.country_code`, `session.regime`, `session.min_age`,
   `session.required_methods`, `session.remaining_attempts`,
