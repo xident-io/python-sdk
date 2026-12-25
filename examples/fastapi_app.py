@@ -1,11 +1,14 @@
 """
 Xident Python SDK -- FastAPI Integration Example (Async)
 
+This example needs version 3.5.0 or later of this package.
+
 Usage:
     pip install fastapi uvicorn itsdangerous xident
     XIDENT_SECRET_KEY=sk_test_xxx SESSION_SECRET=change-me uvicorn examples.fastapi_app:app
 """
 
+import logging
 import os
 import secrets
 
@@ -13,8 +16,9 @@ from fastapi import FastAPI, Header, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.middleware.sessions import SessionMiddleware
 
-from xident import AsyncXident, XidentError
+from xident import AsyncXident, SessionResult, SessionStatus, XidentError
 
+logger = logging.getLogger(__name__)
 app = FastAPI(title="Xident FastAPI Example")
 # Starlette signs the session cookie with this key, so a visitor cannot forge
 # the user id kept in it.
@@ -27,6 +31,11 @@ xident_client = AsyncXident(api_key=os.environ["XIDENT_SECRET_KEY"])
 # the request. 12 to 25. Checked exactly on a document (19 stays 19); the camera
 # check starts from the next of 12, 15, 18, 21 or 25 at or above it.
 REQUIRED_MIN_AGE = 18
+
+TRY_AGAIN = (
+    "We cannot read your result right now."
+    " Please open this page again in a few minutes."
+)
 
 
 @app.on_event("shutdown")
@@ -78,16 +87,26 @@ async def verification_callback(request: Request, token: str):
     """
     try:
         result = await xident_client.verification.get_result(token)
-    except XidentError as e:
-        return JSONResponse({"error": str(e)}, status_code=500)
+    except XidentError:
+        # Nobody knows yet how it ended, so say neither "failed" nor "under review".
+        logger.exception("Could not read the Xident result")
+        return JSONResponse({"error": TRY_AGAIN}, status_code=503)
 
-    if result.is_pending():
-        return JSONResponse({"status": "pending"}, status_code=202)
-
-    # A success that belongs to somebody else (a token copied from another
-    # person's callback) must not verify this visitor.
+    # Ask first whose result it is: a token copied from another person's callback
+    # can be a real success, or a real review, for somebody else.
     if result.external_user_id != current_user_id(request):
         return JSONResponse({"error": "This verification belongs to another user"}, status_code=403)
+
+    # A person still checks the document. Do not start a new verification: the
+    # decision comes as the webhook review.approved or review.rejected.
+    if result.status is SessionStatus.PENDING_TENANT_REVIEW:
+        return JSONResponse({"status": "under_review"}, status_code=202)
+    # The reviewer asked for new photos. That is not a refusal: let the person
+    # start a new verification.
+    if result.status is SessionStatus.AWAITING_RETAKE:
+        return JSONResponse({"status": "verify_again"}, status_code=202)
+    if result.is_pending():
+        return JSONResponse({"status": "in_progress"}, status_code=202)
 
     # Verified, and its gate covers REQUIRED_MIN_AGE. An
     # ID verification result (no age gate) or an 18+ result at a 21+ site is
@@ -119,16 +138,25 @@ async def webhook(
         match event["type"]:
             # "session.completed" is the pre-July-2026 name; an endpoint
             # registered before then still receives it.
-            case "session.success" | "session.completed":
-                # event["data"] is the same result get_result() returns.
-                # Apply the callback's rules: match data["external_user_id"]
-                # to your user, and use SessionResult.from_dict(
-                # event["data"]).proves_age(REQUIRED_MIN_AGE) for the age.
-                pass
+            # A reviewer's decision sends only review.approved or
+            # review.rejected, never also session.success or session.failed.
+            case "session.success" | "session.completed" | "review.approved":
+                # A signed webhook can be trusted, but a success is not enough:
+                # do the callback's checks. data is the same result as get_result().
+                result = SessionResult.from_dict(event["data"])
+                if result.external_user_id and result.proves_age(REQUIRED_MIN_AGE):
+                    pass  # mark result.external_user_id as age-verified
             case "session.failed":
                 # Handle failed verification
                 pass
+            case "review.rejected":
+                if event["data"].get("status") == "awaiting_retake":
+                    pass  # new photos needed, not a refusal: let the person verify again
+                else:
+                    pass  # refused by the reviewer: handle it like session.failed
 
         return {"status": "ok"}
-    except ValueError as e:
-        return {"error": f"Invalid signature: {e}"}
+    except ValueError:
+        # Not a plain dict: FastAPI would send it with 200, and Xident counts every
+        # 2xx as delivered, so it would not send the event again.
+        return JSONResponse({"error": "Invalid signature"}, status_code=400)

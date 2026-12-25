@@ -19,11 +19,11 @@ _LEGACY_SUCCESS = "completed"
 class SessionStatus(str, Enum):
     """Verification session states.
 
-    The API uses ONE vocabulary for the outcome across every surface -- the
-    result endpoint, the webhook payload and the browser callback's
-    ``?status=`` query parameter all use these same words. Earlier versions of
-    this SDK documented a spelling difference between the callback and the
-    result endpoint; that is no longer true.
+    The result endpoint and the webhooks use these words. The ``?status=`` of
+    the browser callback has only three of them: ``success``, ``failed`` and
+    ``canceled``. It can say ``canceled`` while the result says
+    ``pending_tenant_review``: the visitor left while a person still checks the
+    document.
     """
 
     PENDING = "pending"
@@ -38,7 +38,30 @@ class SessionStatus(str, Enum):
 
     FAILED = "failed"
     CANCELED = "canceled"
+
+    #: The API never sends this word: it reports such a session as ``success``.
+    #: It stays here so that older code still works.
     CLAIMED = "claimed"
+
+    #: The time ran out: the visitor did not finish, or nobody decided the
+    #: review. Terminal.
+    EXPIRED = "expired"
+
+    #: A document waits for a person's review. Not terminal. Show the visitor
+    #: "under review", and do not start a new verification: the decision comes as
+    #: the webhook ``review.approved`` or ``review.rejected``.
+    PENDING_TENANT_REVIEW = "pending_tenant_review"
+
+    #: The reviewer asked for new photos. Not terminal, and not a refusal.
+    #: Xident starts nothing by itself: a person who still has the page open can
+    #: take the photos there. If the person has left the page, start a new
+    #: verification.
+    AWAITING_RETAKE = "awaiting_retake"
+
+    #: The person tried again on the page, and a new session replaced this one.
+    #: Terminal, and not a refusal. The new token comes with the next callback or
+    #: webhook: match it by the external user id.
+    RETAKEN = "retaken"
 
     #: .. deprecated::
     #:     The API renamed this verdict from ``"completed"`` to ``"success"``
@@ -71,12 +94,18 @@ class SessionStatus(str, Enum):
 
     @property
     def is_terminal(self) -> bool:
-        """Whether the session has reached a terminal state (no more changes possible)."""
+        """Whether the session has ended.
+
+        A ``FAILED`` one can still change, for example to ``RETAKEN`` when the
+        person tries again on the page.
+        """
         return self in (
             SessionStatus.SUCCESS,
             SessionStatus.FAILED,
             SessionStatus.CANCELED,
             SessionStatus.CLAIMED,
+            SessionStatus.EXPIRED,
+            SessionStatus.RETAKEN,
         )
 
 

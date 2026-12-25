@@ -72,6 +72,10 @@ class TestDeprecatedAlias:
             "FAILED",
             "CANCELED",
             "CLAIMED",
+            "EXPIRED",
+            "PENDING_TENANT_REVIEW",
+            "AWAITING_RETAKE",
+            "RETAKEN",
         ]
 
     def test_pre_rename_consumer_comparison_still_matches(self) -> None:
@@ -103,6 +107,183 @@ class TestLegacyNormalisation:
         result = SessionResult.from_dict({"token": "xtk_a", "status": "quarantined"})
         assert result.is_verified() is False
         assert result.is_terminal() is False
+
+
+#: Every word that this package knows, its member, and if the session is over.
+#: The API sends all of them but ``claimed``, which it reports as ``success``.
+#: The four words of the review came later: until then they all read as
+#: ``pending``, so a site could not tell "a person is checking the document"
+#: from "the visitor is not done yet", and waited for ever on a session that
+#: was over.
+WORDS = [
+    ("pending", "PENDING", False),
+    ("in_progress", "IN_PROGRESS", False),
+    ("pending_tenant_review", "PENDING_TENANT_REVIEW", False),
+    ("awaiting_retake", "AWAITING_RETAKE", False),
+    ("success", "SUCCESS", True),
+    ("failed", "FAILED", True),
+    ("canceled", "CANCELED", True),
+    ("claimed", "CLAIMED", True),
+    ("expired", "EXPIRED", True),
+    ("retaken", "RETAKEN", True),
+]
+
+
+class TestEveryWordOfTheApi:
+    @pytest.mark.parametrize(("word", "member", "over"), WORDS)
+    def test_a_result_keeps_the_word(self, word: str, member: str, over: bool) -> None:
+        result = SessionResult.from_dict({"token": "xtk_a", "status": word})
+
+        assert result.status.value == word
+        assert result.status is SessionStatus[member]
+        assert result.is_pending() is not over
+        assert result.is_terminal() is over
+        # None of the new words is a pass or a refusal.
+        assert result.is_verified() is (word == "success")
+        assert result.is_failed() is (word == "failed")
+
+    def test_the_list_names_every_member(self) -> None:
+        assert {word for word, _, _ in WORDS} == {m.value for m in SessionStatus}
+
+    def test_an_unknown_word_reads_as_pending(self) -> None:
+        result = SessionResult.from_dict({"token": "xtk_a", "status": "a_word_of_next_year"})
+        assert result.status is SessionStatus.PENDING
+        assert result.is_pending() is True
+
+    @pytest.mark.parametrize(
+        ("name", "review", "again"),
+        [
+            (
+                "basic.py",
+                'print("A person still checks the document...")',
+                'print("The reviewer asked for new photos, please start again")',
+            ),
+            (
+                "django_view.py",
+                'return JsonResponse({"status": "under_review"}, status=202)',
+                'return JsonResponse({"status": "verify_again"}, status=202)',
+            ),
+            (
+                "fastapi_app.py",
+                'return JSONResponse({"status": "under_review"}, status_code=202)',
+                'return JSONResponse({"status": "verify_again"}, status_code=202)',
+            ),
+            (
+                "flask_app.py",
+                'return jsonify({"status": "under_review"}), 202',
+                'return jsonify({"status": "verify_again"}), 202',
+            ),
+        ],
+    )
+    def test_a_callback_example_answers_a_review_and_new_photos(
+        self, name: str, review: str, again: str
+    ) -> None:
+        """The result says it, not the address: anyone can edit an address.
+
+        A review is no pass, and new photos are no refusal. Both must be asked
+        before ``is_pending()``, which is true for the two words too.
+        """
+        code = (ROOT / "examples" / name).read_text()
+        # The comments go, so that an answer stands right behind its question.
+        code = re.sub(r"^\s*#.*\n", "", code, flags=re.M)
+        for member, answer in (("PENDING_TENANT_REVIEW", review), ("AWAITING_RETAKE", again)):
+            asked = re.search(
+                rf"if \w+\.status is SessionStatus\.{member}:\n\s+{re.escape(answer)}\n", code
+            )
+            assert asked, f"{member} is answered with {answer}"
+            assert code.index(".get_result(") < asked.start() < code.index(".is_pending()")
+        assert re.search(r"^from xident import .*\bSessionStatus\b", code, re.M)
+
+    def test_the_quick_start_asks_for_the_person_and_the_age(self) -> None:
+        """A token can belong to somebody else, and a pass can be one at a lower age.
+
+        ``test_examples.py`` runs the examples; these few lines of the README cannot run.
+        """
+        # Without the comments and the line breaks, so nothing can stand between.
+        code = re.sub(r"(^|\s)#.*", "", (ROOT / "README.md").read_text())
+        want = (
+            "if ( session.external_user_id == str(current_user.id)"
+            " and session.proves_age(REQUIRED_MIN_AGE)"
+            ' and session.website_public_key in (None, OUR_PUBLIC_KEY) ): print(f"Verified!'
+        )
+        assert " ".join(code.split()).count(want) == 1
+
+    def test_the_readme_asks_for_the_person_before_the_review(self) -> None:
+        text = (ROOT / "README.md").read_text()
+        questions = re.findall(r"^(?:if|elif) (session\..*):$", text, re.M)
+        assert questions == [
+            "session.external_user_id != str(current_user.id)",
+            "session.status is SessionStatus.PENDING_TENANT_REVIEW",
+            "session.status is SessionStatus.AWAITING_RETAKE",
+        ]
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "README.md",
+            "examples/django_view.py",
+            "examples/fastapi_app.py",
+            "examples/flask_app.py",
+        ],
+    )
+    def test_a_webhook_example_knows_a_decision(self, name: str) -> None:
+        """A decision sends ``review.approved`` or ``review.rejected`` only.
+
+        A site that knows only ``session.success`` never lets the person in whom
+        a reviewer passed.
+        """
+        code = (ROOT / name).read_text()
+        code = code[code.index("construct_event(") :]
+        # The two events stand on one line, so they share one branch.
+        passed = re.search(r'^.*"session\.success".*"review\.approved".*:\n', code, re.M)
+        assert passed, "both events share one branch"
+        refused = re.search(r'^.*"review\.rejected".*:\n', code, re.M)
+        assert refused, "review.rejected has a branch"
+
+        branch = code[passed.end() : code.index('"session.failed"', passed.end())]
+        assert "result = SessionResult.from_dict(event[\"data\"])" in branch
+        # The whole condition and the only one: with "or" a pass that proves no age
+        # would open the door.
+        conditions = re.findall(r"^ *if (\(\n[\s\S]*?\n *\)|.*):$", branch, re.M)
+        if name == "README.md":
+            want = (
+                "( result.external_user_id == str(your_user_id)"
+                " and result.proves_age(REQUIRED_MIN_AGE)"
+                " and result.website_public_key in (None, OUR_PUBLIC_KEY) )"
+            )
+        else:
+            want = "result.external_user_id and result.proves_age(REQUIRED_MIN_AGE)"
+        assert [" ".join(c.split()) for c in conditions] == [want]
+        # The event comes for a refusal and for new photos. Only the status tells.
+        assert re.match(
+            r'.*== "awaiting_retake":\n.*new photos needed.*\n\s*else:\n.*refused by the reviewer',
+            code[refused.end() :],
+        )
+
+    def test_the_django_example_takes_a_webhook(self) -> None:
+        """Django refuses a POST without its own token, so every webhook got a 403.
+
+        And ``getattr(settings, name, os.environ[name])`` reads the environment in
+        any case, so a key that stands only in settings.py was a ``KeyError``.
+        """
+        code = (ROOT / "examples" / "django_view.py").read_text()
+        assert "\nfrom django.views.decorators.csrf import csrf_exempt\n" in code
+        assert re.search(r"^@csrf_exempt\b.*\n@require_POST\ndef webhook\(", code, re.M)
+        assert code.count("csrf_exempt") == 2, "only the webhook goes without the token"
+        assert re.search(r"getattr\([^()]*os\.environ", code) is None
+
+    def test_the_readme_says_which_session_counts(self) -> None:
+        """The old session of a person who starts again still sends ``session.expired``."""
+        text = " ".join((ROOT / "README.md").read_text().split())
+        assert (
+            "- `session.expired` comes when nobody decides in time,"
+            " and also when the new photos never came." in text
+        )
+        assert (
+            "A yes for any of them counts, also for an older one. An expired or"
+            " canceled session never takes access away, and a fail does so only when"
+            " it is about the newest session and came after the yes." in text
+        )
 
 
 class TestReason:
