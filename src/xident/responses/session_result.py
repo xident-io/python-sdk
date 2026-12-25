@@ -501,7 +501,7 @@ class SessionResult:
         )
 
     def method(self) -> str | None:
-        """How the session was verified (e.g. "full", "document", "facial")."""
+        """How the session was verified: "full", "age_check", "xident_id" or "eu_wallet"."""
         return self.verification_type
 
     @classmethod
